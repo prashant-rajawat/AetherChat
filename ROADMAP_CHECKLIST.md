@@ -21,11 +21,12 @@ Status definitions:
 - **Status:** Verified
 
 ### Phase 1: UI/UX and application shell
-- [ ] Responsive navigation and dashboard shell
-- [ ] Theme switcher (Light/Dark/System)
-- [ ] Sidebar for conversation management
-- [ ] User settings panel UI
-- **Status:** Planned
+- [x] Responsive navigation and dashboard shell (`AppLayout`, `Sidebar`, `ChatWorkspace`)
+- [x] Theme system with Light, Dark, and System persistence (`ThemeToggle`, `useTheme`)
+- [x] Conversation management (New chat, search, history list, deletion)
+- [x] Message composer and welcome screen with prompt suggestions
+- [x] Settings dialog and user profile dropdown menu
+- **Status:** Verified
 
 ### Phase 2: Database and authentication
 - [ ] Connect active MongoDB database

@@ -15,12 +15,11 @@ AetherChat provides a secure, scalable, and responsive conversational AI experie
 - **Authentication:** JWT (JSON Web Tokens) with secure HTTP-only cookies and bcryptjs password hashing
 - **Validation:** Zod request schema validation
 
-## Architecture
+## Architecture & Components (Phase 1)
 
-- **`server.ts`**: Unified root entry point running Express with Vite development middleware.
-- **`server/src/`**: Modular backend architecture including config, controllers, middleware, models, routes, and validators.
-- **`src/`**: Modern React SPA architecture organized into components, pages, layouts, hooks, services, and types.
-- **`shared/`**: Shared TypeScript definitions and types.
+- **Layout & Navigation:** `AppLayout`, `Sidebar`, `MobileNavigation`, `UserProfileMenu`.
+- **Chat Workspace:** `ChatWorkspace`, `WelcomeScreen`, `MessageList`, `MessageBubble`, `MessageComposer`.
+- **Theme & Settings:** `ThemeToggle`, `SettingsDialog`, `useTheme`, `useChatUI`.
 
 ## Setup Instructions
 
