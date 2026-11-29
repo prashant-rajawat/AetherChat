@@ -4,13 +4,22 @@
  */
 
 import { Router } from 'express';
-import { getConversations, createConversation, sendMessage } from '../controllers/chat.controller.js';
-import { authenticateJWT } from '../middleware/auth.middleware.js';
+import {
+  getConversations,
+  createConversation,
+  getMessages,
+  sendMessage,
+  stopGeneration,
+} from '../controllers/chat.controller.js';
+import { authenticateSession } from '../middleware/auth.middleware.js';
+import { rateLimitChat } from '../middleware/rateLimit.middleware.js';
 
 const router = Router();
 
-router.get('/', authenticateJWT, getConversations);
-router.post('/', authenticateJWT, createConversation);
-router.post('/message', authenticateJWT, sendMessage);
+router.get('/', authenticateSession, getConversations);
+router.post('/', authenticateSession, createConversation);
+router.get('/conversations/:conversationId/messages', authenticateSession, getMessages);
+router.post('/send', authenticateSession, rateLimitChat, sendMessage);
+router.post('/stop', authenticateSession, stopGeneration);
 
 export default router;

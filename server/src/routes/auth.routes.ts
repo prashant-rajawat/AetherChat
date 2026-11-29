@@ -4,14 +4,14 @@
  */
 
 import { Router } from 'express';
-import { register, login, logout, getMe } from '../controllers/auth.controller.js';
-import { authenticateJWT } from '../middleware/auth.middleware.js';
+import { signup, login, logout, getMe } from '../controllers/auth.controller.js';
+import { authenticateSession } from '../middleware/auth.middleware.js';
 
 const router = Router();
 
-router.post('/register', register);
+router.post('/signup', signup);
 router.post('/login', login);
-router.post('/logout', logout);
-router.get('/me', authenticateJWT, getMe);
+router.post('/logout', authenticateSession, logout);
+router.get('/me', authenticateSession, getMe);
 
 export default router;

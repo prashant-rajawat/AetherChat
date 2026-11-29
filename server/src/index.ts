@@ -10,10 +10,10 @@ import healthRouter from './routes/health.routes.js';
 import authRouter from './routes/auth.routes.js';
 import chatRouter from './routes/chat.routes.js';
 import { errorHandler } from './middleware/errorHandler.middleware.js';
-import { connectDatabase } from './config/db.js';
+import { initializeDatabase } from './db/index.js';
 
-// Attempt connecting database on boot
-connectDatabase();
+// Initialize SQLite database tables on boot
+initializeDatabase();
 
 const router = Router();
 

@@ -4,30 +4,25 @@
  */
 
 export interface User {
-  id: string;
-  username: string;
+  id: number;
+  name: string;
   email: string;
   role: 'user' | 'admin';
   avatarUrl?: string;
-  preferences?: {
-    theme: 'light' | 'dark' | 'system';
-    defaultModel: string;
-    temperature: number;
-  };
 }
 
 export interface Message {
-  id: string;
-  conversationId: string;
+  id: number;
+  conversationId: number;
   role: 'user' | 'model' | 'system';
   content: string;
   createdAt: string;
 }
 
 export interface Conversation {
-  id: string;
+  id: number;
   title: string;
-  model: string;
+  aiModel: string;
   systemPrompt?: string;
   isPinned: boolean;
   updatedAt: string;

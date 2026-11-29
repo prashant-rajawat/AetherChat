@@ -5,138 +5,164 @@
 
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
-import { User } from '../models/User.js';
-import { config } from '../config/env.js';
+import crypto from 'crypto';
+import { db } from '../db/index.js';
+import { users, sessions } from '../db/schema.js';
+import { eq } from 'drizzle-orm';
 import { registerSchema, loginSchema } from '../validators/auth.validator.js';
-import { getDatabaseStatus } from '../config/db.js';
+import { hashToken, AuthRequest } from '../middleware/auth.middleware.js';
+import { config } from '../config/env.js';
 
-export async function register(req: Request, res: Response): Promise<void> {
+export async function signup(req: Request, res: Response): Promise<void> {
   try {
-    if (!getDatabaseStatus()) {
-      res.status(503).json({ success: false, message: 'Database not connected (Foundation Mode)' });
-      return;
-    }
-
     const validation = registerSchema.safeParse(req.body);
     if (!validation.success) {
       res.status(400).json({ success: false, errors: validation.error.format() });
       return;
     }
 
-    const { username, email, password } = validation.success ? validation.data : (req.body as any);
+    const { name, email, password } = validation.data;
+    const normalizedEmail = email.toLowerCase().trim();
 
-    const existingUser = await User.findOne({ $or: [{ email }, { username }] });
+    const existingUser = db.select().from(users).where(eq(users.email, normalizedEmail)).get();
     if (existingUser) {
-      res.status(409).json({ success: false, message: 'Username or email already exists' });
+      res.status(409).json({ success: false, message: 'An account with this email already exists.' });
       return;
     }
 
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(password, salt);
 
-    const newUser = await User.create({
-      username,
-      email,
+    const insertResult = db.insert(users).values({
+      name: name.trim(),
+      email: normalizedEmail,
       passwordHash,
-    });
+      role: 'user',
+    }).run();
 
-    const token = jwt.sign(
-      { userId: newUser._id, email: newUser.email, role: newUser.role },
-      config.jwtSecret,
-      { expiresIn: config.jwtExpiresIn as any }
-    );
+    const userId = Number(insertResult.lastInsertRowid);
 
-    res.cookie('token', token, {
+    // Create session token
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hashToken(rawToken);
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+    db.insert(sessions).values({
+      userId,
+      tokenHash,
+      expiresAt,
+    }).run();
+
+    res.cookie('token', rawToken, {
       httpOnly: true,
-      secure: config.nodeEnv === 'production',
-      sameSite: 'strict',
+      secure: true,
+      sameSite: 'none',
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
 
     res.status(201).json({
       success: true,
-      message: 'User registered successfully',
+      message: 'Signup successful!',
       user: {
-        id: newUser._id,
-        username: newUser.username,
-        email: newUser.email,
-        role: newUser.role,
+        id: userId,
+        name: name.trim(),
+        email: normalizedEmail,
+        role: 'user',
       },
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message || 'Server error during registration' });
+    console.error('Signup error:', error);
+    res.status(500).json({ success: false, message: 'Internal server error during signup' });
   }
 }
 
 export async function login(req: Request, res: Response): Promise<void> {
   try {
-    if (!getDatabaseStatus()) {
-      res.status(503).json({ success: false, message: 'Database not connected (Foundation Mode)' });
-      return;
-    }
-
     const validation = loginSchema.safeParse(req.body);
     if (!validation.success) {
       res.status(400).json({ success: false, errors: validation.error.format() });
       return;
     }
 
-    const { email, password } = req.body;
+    const { email, password } = validation.data;
+    const normalizedEmail = email.toLowerCase().trim();
 
-    const user = await User.findOne({ email });
+    const user = db.select().from(users).where(eq(users.email, normalizedEmail)).get();
     if (!user) {
-      res.status(401).json({ success: false, message: 'Invalid email or password' });
+      res.status(401).json({ success: false, message: 'Invalid email or password.' });
       return;
     }
 
     const isMatch = await bcrypt.compare(password, user.passwordHash);
     if (!isMatch) {
-      res.status(401).json({ success: false, message: 'Invalid email or password' });
+      res.status(401).json({ success: false, message: 'Invalid email or password.' });
       return;
     }
 
-    const token = jwt.sign(
-      { userId: user._id, email: user.email, role: user.role },
-      config.jwtSecret,
-      { expiresIn: config.jwtExpiresIn as any }
-    );
+    // Create session token
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hashToken(rawToken);
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
-    res.cookie('token', token, {
+    db.insert(sessions).values({
+      userId: user.id,
+      tokenHash,
+      expiresAt,
+    }).run();
+
+    res.cookie('token', rawToken, {
       httpOnly: true,
-      secure: config.nodeEnv === 'production',
-      sameSite: 'strict',
+      secure: true,
+      sameSite: 'none',
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
 
     res.status(200).json({
       success: true,
-      message: 'Logged in successfully',
+      message: 'Login successful! Welcome back.',
       user: {
-        id: user._id,
-        username: user.username,
+        id: user.id,
+        name: user.name,
         email: user.email,
         role: user.role,
       },
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message || 'Server error during login' });
+    console.error('Login error:', error);
+    res.status(500).json({ success: false, message: 'Internal server error during login' });
   }
 }
 
-export async function logout(_req: Request, res: Response): Promise<void> {
-  res.clearCookie('token');
-  res.status(200).json({ success: true, message: 'Logged out successfully' });
+export async function logout(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const token = req.cookies?.token || req.headers.authorization?.split(' ')[1];
+    if (token) {
+      const tokenHash = hashToken(token);
+      db.delete(sessions).where(eq(sessions.tokenHash, tokenHash)).run();
+    }
+
+    res.clearCookie('token', { secure: true, sameSite: 'none' });
+    res.status(200).json({ success: true, message: 'Logged out successfully' });
+  } catch (error: any) {
+    console.error('Logout error:', error);
+    res.status(500).json({ success: false, message: 'Internal server error during logout' });
+  }
 }
 
-export async function getMe(req: any, res: Response): Promise<void> {
+export async function getMe(req: AuthRequest, res: Response): Promise<void> {
   try {
-    if (!getDatabaseStatus()) {
-      res.status(503).json({ success: false, message: 'Database not connected (Foundation Mode)' });
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Not authenticated' });
       return;
     }
 
-    const user = await User.findById(req.user.userId).select('-passwordHash');
+    const user = db.select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      role: users.role,
+    }).from(users).where(eq(users.id, req.user.id)).get();
+
     if (!user) {
       res.status(404).json({ success: false, message: 'User not found' });
       return;
@@ -144,6 +170,7 @@ export async function getMe(req: any, res: Response): Promise<void> {
 
     res.status(200).json({ success: true, user });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message || 'Server error fetching user profile' });
+    console.error('GetMe error:', error);
+    res.status(500).json({ success: false, message: 'Internal server error fetching profile' });
   }
 }

@@ -6,6 +6,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { User, Settings, LogOut, ChevronUp, Shield } from 'lucide-react';
 import { ThemeToggle } from './ThemeToggle.js';
+import { useAuth } from '../context/AuthContext.js';
 
 interface UserProfileMenuProps {
   theme: 'light' | 'dark' | 'system';
@@ -16,6 +17,7 @@ interface UserProfileMenuProps {
 export function UserProfileMenu({ theme, setTheme, onOpenSettings }: UserProfileMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const { user, logout } = useAuth();
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -27,6 +29,8 @@ export function UserProfileMenu({ theme, setTheme, onOpenSettings }: UserProfile
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const initials = user?.name ? user.name.slice(0, 2).toUpperCase() : 'AC';
+
   return (
     <div className="relative" ref={menuRef}>
       {isOpen && (
@@ -34,11 +38,11 @@ export function UserProfileMenu({ theme, setTheme, onOpenSettings }: UserProfile
           <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center space-x-2">
               <div className="h-8 w-8 rounded-full bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold text-xs">
-                AI
+                {initials}
               </div>
-              <div>
-                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">Guest User (Phase 1)</p>
-                <p className="text-[10px] text-slate-500">Local Session Shell</p>
+              <div className="truncate">
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">{user?.name || 'User'}</p>
+                <p className="text-[10px] text-slate-500 truncate">{user?.email || ''}</p>
               </div>
             </div>
           </div>
@@ -60,18 +64,14 @@ export function UserProfileMenu({ theme, setTheme, onOpenSettings }: UserProfile
           </button>
 
           <button
-            disabled
-            title="Authentication will be enabled in Phase 2"
-            aria-label="Logout placeholder disabled"
-            className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-slate-400 dark:text-slate-600 cursor-not-allowed"
+            onClick={async () => {
+              setIsOpen(false);
+              await logout();
+            }}
+            className="w-full flex items-center space-x-2 px-3 py-2 rounded-xl text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-all"
           >
-            <div className="flex items-center space-x-2">
-              <LogOut className="h-4 w-4 text-slate-400" />
-              <span>Log Out</span>
-            </div>
-            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-400">
-              Phase 2
-            </span>
+            <LogOut className="h-4 w-4" />
+            <span>Log Out</span>
           </button>
         </div>
       )}
@@ -80,16 +80,16 @@ export function UserProfileMenu({ theme, setTheme, onOpenSettings }: UserProfile
         onClick={() => setIsOpen(!isOpen)}
         className="w-full flex items-center justify-between p-3 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-200/60 dark:hover:bg-slate-800/80 transition-all"
       >
-        <div className="flex items-center space-x-3">
-          <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white flex items-center justify-center font-bold text-xs shadow-md">
-            AC
+        <div className="flex items-center space-x-3 truncate">
+          <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white flex items-center justify-center font-bold text-xs shadow-md shrink-0">
+            {initials}
           </div>
-          <div className="text-left">
-            <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">AetherChat User</p>
-            <p className="text-[10px] text-slate-500 font-mono">Local Workspace</p>
+          <div className="text-left truncate">
+            <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">{user?.name || 'User'}</p>
+            <p className="text-[10px] text-slate-500 font-mono truncate">{user?.email || 'SQLite Auth'}</p>
           </div>
         </div>
-        <ChevronUp className={`h-4 w-4 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+        <ChevronUp className={`h-4 w-4 text-slate-400 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
       </button>
     </div>
   );

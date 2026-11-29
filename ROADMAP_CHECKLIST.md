@@ -29,18 +29,18 @@ Status definitions:
 - **Status:** Verified
 
 ### Phase 2: Database and authentication
-- [ ] Connect active MongoDB database
-- [ ] User registration and login UI forms
-- [ ] HTTP-only cookie JWT session management
-- [ ] Protected routes and role-based access control (RBAC)
-- **Status:** Planned
+- [x] SQLite database architecture with Drizzle ORM and auto-migrations (`server/src/db/`)
+- [x] Complete database schema (users, sessions, conversations, messages, preferences, feedback, usage_logs)
+- [x] Secure backend authentication (signup, login, logout, getMe with bcrypt & HTTP-only cookies)
+- [x] Frontend authentication integration (AuthContext, AuthPage, protected routes, logout)
+- **Status:** Verified
 
 ### Phase 3: Core AI chatbot
-- [ ] Server-side Google Gemini API integration (`@google/genai`)
-- [ ] Real-time message streaming / generation
-- [ ] System prompt customization
-- [ ] Token usage tracking
-- **Status:** Planned
+- [x] Server-side Google Gemini API integration using `@google/genai` SDK (`server/src/services/gemini.service.ts`)
+- [x] Chat streaming via Server-Sent Events (SSE) with abort controller cancellation (`POST /api/chat/send`)
+- [x] Conversation context loading and SQLite persistence for user and model messages
+- [x] Frontend chat integration with real-time streaming responses, markdown copy, and stop button
+- **Status:** Verified
 
 ### Phase 4: Conversation and chat history
 - [ ] Save, load, rename, and delete conversations

@@ -5,16 +5,16 @@
 
 import React from 'react';
 import { Sidebar } from './Sidebar.js';
-import { LocalSession } from '../hooks/useChatUI.js';
+import { Conversation } from '../types/index.js';
 
 interface MobileNavigationProps {
   isOpen: boolean;
   onClose: () => void;
-  sessions: LocalSession[];
-  activeSessionId: string;
+  sessions: Conversation[];
+  activeSessionId: number | null;
   onNewChat: () => void;
-  onSelectSession: (id: string) => void;
-  onDeleteSession: (id: string, e?: React.MouseEvent) => void;
+  onSelectSession: (id: number) => void;
+  onDeleteSession: (id: number, e?: React.MouseEvent) => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   theme: 'light' | 'dark' | 'system';

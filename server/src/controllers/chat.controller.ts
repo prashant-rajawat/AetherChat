@@ -5,21 +5,37 @@
 
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.middleware.js';
-import { Conversation } from '../models/Conversation.js';
-import { Message } from '../models/Message.js';
-import { getDatabaseStatus } from '../config/db.js';
-import { GoogleGenAI } from '@google/genai';
-import { config } from '../config/env.js';
+import { db } from '../db/index.js';
+import { conversations, messages } from '../db/schema.js';
+import { eq, desc, asc } from 'drizzle-orm';
+import { sendMessageSchema } from '../validators/chat.validator.js';
+import { streamGeminiResponse } from '../services/gemini.service.js';
+import {
+  verifyConversationOwnership,
+  getConversationMessagesForContext,
+  saveMessage,
+  createNewConversation,
+} from '../services/chat.service.js';
+
+// Map to track ongoing generation controllers for cancellation
+const activeAbortControllers = new Map<string, AbortController>();
 
 export async function getConversations(req: AuthRequest, res: Response): Promise<void> {
   try {
-    if (!getDatabaseStatus()) {
-      res.status(200).json({ success: true, conversations: [] });
+    const userId = req.user?.id;
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
       return;
     }
 
-    const conversations = await Conversation.find({ userId: req.user?.userId }).sort({ updatedAt: -1 });
-    res.status(200).json({ success: true, conversations });
+    const userConversations = db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.userId, userId))
+      .orderBy(desc(conversations.updatedAt))
+      .all();
+
+    res.status(200).json({ success: true, conversations: userConversations });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message || 'Error fetching conversations' });
   }
@@ -27,84 +43,159 @@ export async function getConversations(req: AuthRequest, res: Response): Promise
 
 export async function createConversation(req: AuthRequest, res: Response): Promise<void> {
   try {
-    if (!getDatabaseStatus()) {
-      res.status(503).json({ success: false, message: 'Database not connected (Foundation Mode)' });
+    const userId = req.user?.id;
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
       return;
     }
 
     const { title, aiModel, systemPrompt } = req.body;
-    const conversation = await Conversation.create({
-      userId: req.user?.userId,
-      title: title || 'New Conversation',
-      aiModel: aiModel || 'gemini-2.5-flash',
-      systemPrompt,
-    });
+    const convId = createNewConversation(userId, title || 'New Conversation', aiModel || 'gemini-3.8-flash');
+    if (systemPrompt) {
+      db.update(conversations).set({ systemPrompt }).where(eq(conversations.id, convId)).run();
+    }
 
-    res.status(201).json({ success: true, conversation });
+    const newConversation = db.select().from(conversations).where(eq(conversations.id, convId)).get();
+    res.status(201).json({ success: true, conversation: newConversation });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message || 'Error creating conversation' });
   }
 }
 
+export async function getMessages(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const userId = req.user?.id;
+    const conversationId = Number(req.params.conversationId);
+
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    if (!verifyConversationOwnership(conversationId, userId)) {
+      res.status(403).json({ success: false, message: 'Forbidden: Access denied to conversation' });
+      return;
+    }
+
+    const chatMessages = db
+      .select()
+      .from(messages)
+      .where(eq(messages.conversationId, conversationId))
+      .orderBy(asc(messages.createdAt))
+      .all();
+
+    res.status(200).json({ success: true, messages: chatMessages });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message || 'Error fetching messages' });
+  }
+}
+
 export async function sendMessage(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const { conversationId, content, aiModel = 'gemini-2.5-flash' } = req.body;
-
-    if (!content) {
-      res.status(400).json({ success: false, message: 'Message content is required' });
+    const userId = req.user?.id;
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
       return;
     }
 
-    if (!getDatabaseStatus()) {
-      // Fallback response for foundation mode without DB
-      res.status(200).json({
-        success: true,
-        reply: 'Hello! AetherChat foundation server is running successfully. Connect MongoDB to persist chat history.',
-      });
+    const validation = sendMessageSchema.safeParse(req.body);
+    if (!validation.success) {
+      res.status(400).json({ success: false, errors: validation.error.format() });
       return;
     }
+
+    const { conversationId, content, aiModel } = validation.data;
 
     let convId = conversationId;
     if (!convId) {
-      const newConv = await Conversation.create({
-        userId: req.user?.userId,
-        title: content.slice(0, 30) + '...',
-        aiModel,
-      });
-      convId = newConv._id;
+      convId = createNewConversation(userId, content.slice(0, 30) + '...', aiModel);
+    } else {
+      if (!verifyConversationOwnership(convId, userId)) {
+        res.status(403).json({ success: false, message: 'Forbidden: Access denied' });
+        return;
+      }
     }
 
     // Save user message
-    await Message.create({
-      conversationId: convId,
-      role: 'user',
-      content,
-    });
+    const userMsgId = saveMessage(convId, 'user', content);
 
-    // Call Gemini API server-side if API key is present
-    let aiResponseText = 'AI response simulated (configure GEMINI_API_KEY for live responses).';
-    if (config.geminiApiKey) {
-      const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
-      const response = await ai.models.generateContent({
-        model: aiModel,
-        contents: content,
-      });
-      aiResponseText = response.text || 'No response generated.';
+    // Set up SSE headers
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders();
+
+    const sendSseEvent = (event: string, data: any) => {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    sendSseEvent('start', { conversationId: convId, messageId: userMsgId });
+
+    // Load context history
+    const history = getConversationMessagesForContext(convId, 20);
+
+    const abortController = new AbortController();
+    const abortKey = `${userId}-${convId}`;
+    activeAbortControllers.set(abortKey, abortController);
+
+    let fullAssistantResponse = '';
+
+    try {
+      const stream = streamGeminiResponse(aiModel, history.slice(0, -1), content, abortController.signal);
+
+      for await (const chunk of stream) {
+        fullAssistantResponse += chunk;
+        sendSseEvent('chunk', { text: chunk });
+      }
+
+      // Save assistant message upon successful completion
+      const assistantMsgId = saveMessage(convId, 'model', fullAssistantResponse);
+      sendSseEvent('complete', { conversationId: convId, messageId: assistantMsgId, content: fullAssistantResponse });
+    } catch (error: any) {
+      if (abortController.signal.aborted) {
+        if (fullAssistantResponse) {
+          saveMessage(convId, 'model', fullAssistantResponse + ' [Stopped]');
+        }
+        sendSseEvent('complete', { conversationId: convId, content: fullAssistantResponse, stopped: true });
+      } else {
+        console.error('Streaming generation error:', error);
+        sendSseEvent('error', { message: error.message || 'AI generation failed' });
+      }
+    } finally {
+      activeAbortControllers.delete(abortKey);
+      res.end();
+    }
+  } catch (error: any) {
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message || 'Server error during chat send' });
+    }
+  }
+}
+
+export async function stopGeneration(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const userId = req.user?.id;
+    const { conversationId } = req.body;
+
+    if (!userId || !conversationId) {
+      res.status(400).json({ success: false, message: 'Invalid request' });
+      return;
     }
 
-    // Save model message
-    const modelMessage = await Message.create({
-      conversationId: convId,
-      role: 'model',
-      content: aiResponseText,
-    });
+    if (!verifyConversationOwnership(Number(conversationId), userId)) {
+      res.status(403).json({ success: false, message: 'Forbidden' });
+      return;
+    }
 
-    res.status(200).json({
-      success: true,
-      conversationId: convId,
-      message: modelMessage,
-    });
+    const abortKey = `${userId}-${conversationId}`;
+    const controller = activeAbortControllers.get(abortKey);
+    if (controller) {
+      controller.abort();
+      activeAbortControllers.delete(abortKey);
+    }
+
+    res.status(200).json({ success: true, message: 'Generation stopped' });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message || 'Error generating AI response' });
+    res.status(500).json({ success: false, message: error.message || 'Error stopping generation' });
   }
 }

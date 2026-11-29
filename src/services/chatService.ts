@@ -1,0 +1,148 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { Conversation, Message } from '../types/index.js';
+
+export async function fetchConversationsApi(): Promise<Conversation[]> {
+  try {
+    const res = await fetch('/api/chat', { credentials: 'include' });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.success ? data.conversations : [];
+  } catch (error) {
+    console.error('Error fetching conversations:', error);
+    return [];
+  }
+}
+
+export async function createConversationApi(title?: string, aiModel = 'gemini-3.8-flash'): Promise<Conversation | null> {
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, aiModel }),
+      credentials: 'include',
+    });
+    const data = await res.json();
+    return data.success ? data.conversation : null;
+  } catch (error) {
+    console.error('Error creating conversation:', error);
+    return null;
+  }
+}
+
+export async function fetchMessagesApi(conversationId: number): Promise<Message[]> {
+  try {
+    const res = await fetch(`/api/chat/conversations/${conversationId}/messages`, { credentials: 'include' });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.success ? data.messages : [];
+  } catch (error) {
+    console.error('Error fetching messages:', error);
+    return [];
+  }
+}
+
+export async function stopGenerationApi(conversationId: number): Promise<void> {
+  try {
+    await fetch('/api/chat/stop', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId }),
+      credentials: 'include',
+    });
+  } catch (error) {
+    console.error('Error stopping generation:', error);
+  }
+}
+
+export async function sendChatMessageStream(
+  conversationId: number | null,
+  content: string,
+  aiModel: string,
+  onStart: (convId: number) => void,
+  onChunk: (text: string) => void,
+  onComplete: (fullContent: string) => void,
+  onError: (errMsg: string) => void
+): Promise<() => void> {
+  let isAborted = false;
+
+  const abort = () => {
+    isAborted = true;
+    if (conversationId) {
+      stopGenerationApi(conversationId);
+    }
+  };
+
+  try {
+    const res = await fetch('/api/chat/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId, content, aiModel }),
+      credentials: 'include',
+    });
+
+    if (!res.ok) {
+      const errData = await res.json();
+      onError(errData.message || 'Failed to send message');
+      return abort;
+    }
+
+    const reader = res.body?.getReader();
+    if (!reader) {
+      onError('Response body missing reader');
+      return abort;
+    }
+
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let currentConvId = conversationId || 0;
+    let accumulatedText = '';
+
+    while (!isAborted) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n\n');
+      buffer = lines.pop() || '';
+
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        let eventName = 'message';
+        let eventData = '';
+
+        for (const part of line.split('\n')) {
+          if (part.startsWith('event:')) {
+            eventName = part.slice(6).trim();
+          } else if (part.startsWith('data:')) {
+            eventData = part.slice(5).trim();
+          }
+        }
+
+        if (!eventData) continue;
+        const parsed = JSON.parse(eventData);
+
+        if (eventName === 'start') {
+          currentConvId = parsed.conversationId;
+          onStart(currentConvId);
+        } else if (eventName === 'chunk') {
+          accumulatedText += parsed.text;
+          onChunk(parsed.text);
+        } else if (eventName === 'complete') {
+          onComplete(parsed.content || accumulatedText);
+        } else if (eventName === 'error') {
+          onError(parsed.message || 'Streaming error');
+        }
+      }
+    }
+  } catch (error: any) {
+    if (!isAborted) {
+      onError(error.message || 'Network error during chat');
+    }
+  }
+
+  return abort;
+}

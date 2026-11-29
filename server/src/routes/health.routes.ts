@@ -4,7 +4,7 @@
  */
 
 import { Router } from 'express';
-import { getDatabaseStatus } from '../config/db.js';
+import { getDatabaseStatus } from '../db/index.js';
 
 const router = Router();
 
@@ -14,7 +14,7 @@ router.get('/', (_req, res) => {
     success: true,
     status: 'healthy',
     timestamp: new Date().toISOString(),
-    database: dbConnected ? 'connected' : 'disconnected (foundation mode)',
+    database: dbConnected ? 'connected (SQLite)' : 'disconnected',
     uptime: process.uptime(),
   });
 });

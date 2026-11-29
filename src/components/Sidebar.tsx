@@ -11,20 +11,19 @@ import {
   MessageSquare, 
   Trash2, 
   PanelLeftClose, 
-  PanelLeftOpen,
-  Sparkles
+  PanelLeftOpen
 } from 'lucide-react';
-import { LocalSession } from '../hooks/useChatUI.js';
+import { Conversation } from '../types/index.js';
 import { UserProfileMenu } from './UserProfileMenu.js';
 
 interface SidebarProps {
   isOpen: boolean;
   onToggle: () => void;
-  sessions: LocalSession[];
-  activeSessionId: string;
+  sessions: Conversation[];
+  activeSessionId: number | null;
   onNewChat: () => void;
-  onSelectSession: (id: string) => void;
-  onDeleteSession: (id: string, e?: React.MouseEvent) => void;
+  onSelectSession: (id: number) => void;
+  onDeleteSession: (id: number, e?: React.MouseEvent) => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   theme: 'light' | 'dark' | 'system';
@@ -83,7 +82,7 @@ export function Sidebar({
           </div>
           <div>
             <h1 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">AetherChat</h1>
-            <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono font-medium">AI Assistant Platform</p>
+            <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono font-medium">Gemini AI Powered</p>
           </div>
         </div>
         <button

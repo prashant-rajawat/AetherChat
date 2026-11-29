@@ -4,35 +4,67 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
-import { config } from '../config/env.js';
+import { db } from '../db/index.js';
+import { sessions, users } from '../db/schema.js';
+import { eq, and, gt } from 'drizzle-orm';
+import crypto from 'crypto';
 
 export interface AuthRequest extends Request {
   user?: {
-    userId: string;
+    id: number;
+    name: string;
     email: string;
     role: string;
   };
+  sessionId?: number;
 }
 
-export function authenticateJWT(req: AuthRequest, res: Response, next: NextFunction): void {
+export function hashToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+export async function authenticateSession(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
   try {
     const token = req.cookies?.token || req.headers.authorization?.split(' ')[1];
 
     if (!token) {
-      res.status(401).json({ success: false, message: 'Access token missing or unauthorized' });
+      res.status(401).json({ success: false, message: 'Authentication required' });
       return;
     }
 
-    const decoded = jwt.verify(token, config.jwtSecret) as {
-      userId: string;
-      email: string;
-      role: string;
-    };
+    const tokenHash = hashToken(token);
+    const nowIso = new Date().toISOString();
 
-    req.user = decoded;
+    const result = db
+      .select({
+        sessionId: sessions.id,
+        userId: users.id,
+        name: users.name,
+        email: users.email,
+        role: users.role,
+        expiresAt: sessions.expiresAt,
+      })
+      .from(sessions)
+      .innerJoin(users, eq(sessions.userId, users.id))
+      .where(and(eq(sessions.tokenHash, tokenHash), gt(sessions.expiresAt, nowIso)))
+      .get();
+
+    if (!result) {
+      res.status(401).json({ success: false, message: 'Invalid or expired session' });
+      return;
+    }
+
+    req.user = {
+      id: result.userId,
+      name: result.name,
+      email: result.email,
+      role: result.role,
+    };
+    req.sessionId = result.sessionId;
+
     next();
-  } catch (error) {
-    res.status(403).json({ success: false, message: 'Invalid or expired token' });
+  } catch (error: any) {
+    console.error('Authentication middleware error:', error);
+    res.status(500).json({ success: false, message: 'Internal authentication error' });
   }
 }

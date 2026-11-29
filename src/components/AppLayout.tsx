@@ -17,6 +17,7 @@ export function AppLayout() {
     sessions,
     activeSession,
     activeSessionId,
+    messages,
     isSidebarOpen,
     setIsSidebarOpen,
     isSettingsOpen,
@@ -25,10 +26,13 @@ export function AppLayout() {
     setSearchQuery,
     composerText,
     setComposerText,
+    isGenerating,
+    errorMsg,
     createNewChat,
     selectSession,
     deleteSession,
     sendMessage,
+    stopGeneration,
   } = useChatUI();
 
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
@@ -72,12 +76,16 @@ export function AppLayout() {
       {/* Main Chat Workspace */}
       <ChatWorkspace
         session={activeSession}
+        messages={messages}
         isSidebarOpen={isSidebarOpen}
         onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
         onOpenMobileNav={() => setIsMobileNavOpen(true)}
         composerText={composerText}
         setComposerText={setComposerText}
         onSendMessage={sendMessage}
+        onStopGeneration={stopGeneration}
+        isGenerating={isGenerating}
+        errorMsg={errorMsg}
       />
 
       {/* Settings Modal */}
