@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { Conversation, Message } from '../types/index.js';
 import {
   fetchConversationsApi,
@@ -67,7 +67,6 @@ export function useChatUI() {
 
   const deleteSession = async (id: number, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    // Delete session API endpoint could be added, for now remove locally or refresh
     const updated = sessions.filter((s) => s.id !== id);
     setSessions(updated);
     if (activeSessionId === id) {
@@ -137,11 +136,15 @@ export function useChatUI() {
           )
         );
       },
-      (_fullContent) => {
+      (_fullContent, provider, model) => {
         setIsGenerating(false);
         setAbortHandler(null);
+        setMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === assistantMsgId ? { ...msg, provider, model } : msg
+          )
+        );
         if (activeSessionId) {
-          fetchMessagesApi(activeSessionId).then(setMessages);
           fetchConversationsApi().then(setSessions);
         }
       },

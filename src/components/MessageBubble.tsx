@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { Bot, User, Copy, Check } from 'lucide-react';
+import { Bot, User, Copy, Check, Cpu } from 'lucide-react';
 import { Message } from '../types/index.js';
 
 interface MessageBubbleProps {
@@ -41,9 +41,15 @@ export function MessageBubble({ message }: MessageBubbleProps) {
       <div className={`max-w-[85%] space-y-1 ${isUser ? 'text-right' : 'text-left'}`}>
         <div className={`flex items-center space-x-2 px-1 ${isUser ? 'justify-end' : ''}`}>
           <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-            {isUser ? 'You' : 'Gemini AI Assistant'}
+            {isUser ? 'You' : 'AetherChat Multi-Engine AI'}
           </span>
           <span className="text-[10px] text-slate-400 font-mono">{formattedTime}</span>
+          {!isUser && message.provider && (
+            <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-mono bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
+              <Cpu className="h-2.5 w-2.5" />
+              <span>{message.provider}</span>
+            </span>
+          )}
         </div>
 
         <div className="relative group/bubble">

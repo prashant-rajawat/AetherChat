@@ -36,10 +36,10 @@ Status definitions:
 - **Status:** Verified
 
 ### Phase 3: Core AI chatbot
-- [x] Server-side Google Gemini API integration using `@google/genai` SDK (`server/src/services/gemini.service.ts`)
-- [x] Chat streaming via Server-Sent Events (SSE) with abort controller cancellation (`POST /api/chat/send`)
-- [x] Conversation context loading and SQLite persistence for user and model messages
-- [x] Frontend chat integration with real-time streaming responses, markdown copy, and stop button
+- [x] Multi-Provider AI Engine architecture (`server/src/services/ai/`)
+- [x] Primary Gemini model with exponential backoff & jitter retry for 503/429 errors
+- [x] Secondary Gemini fallback model and optional Groq OpenAI-compatible provider
+- [x] SSE streaming preservation with robust error handling and provider metadata attribution
 - **Status:** Verified
 
 ### Phase 4: Conversation and chat history

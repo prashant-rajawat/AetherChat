@@ -17,6 +17,8 @@ export interface Message {
   role: 'user' | 'model' | 'system';
   content: string;
   createdAt: string;
+  provider?: string;
+  model?: string;
 }
 
 export interface Conversation {

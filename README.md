@@ -1,25 +1,27 @@
 # AetherChat AI - Professional Full-Stack AI Chatbot Platform
 
-AetherChat is a professional, full-stack, AI-powered chatbot application built with React, Node.js, Express, TypeScript, SQLite, and the Google Gemini API.
+AetherChat is a professional, full-stack, AI-powered chatbot application built with React, Node.js, Express, TypeScript, SQLite, and a resilient Multi-Provider AI Engine (Gemini Primary, Gemini Fallback, and Groq).
 
 ## Project Overview
 
-AetherChat provides a secure, scalable, and responsive conversational AI experience with user authentication, conversation history persistence, customizable system prompts, and robust server-side architecture.
+AetherChat provides a secure, scalable, and responsive conversational AI experience with user authentication, conversation history persistence, customizable system prompts, and a robust multi-provider AI backend that automatically mitigates HTTP 503/429 unavailability errors through exponential backoff retries and graceful fallback provider switching.
 
 ## Technology Stack
 
 - **Frontend:** React, TypeScript, Tailwind CSS, Lucide React, Motion
 - **Backend:** Node.js, Express.js, TypeScript
 - **Database & ORM:** SQLite (`better-sqlite3`), Drizzle ORM with automatic migrations
-- **AI Integration:** Google Gemini API (`@google/genai`) via secure server-side proxy routes and SSE streaming
+- **AI Integration:** Multi-Provider AI Engine supporting Google Gemini (`@google/genai`) and Groq OpenAI-compatible endpoints with SSE streaming
 - **Authentication:** Secure session tokens with HTTP-only cookies and bcryptjs password hashing
 - **Validation:** Zod request schema validation
 
-## Architecture & Components (Phase 3)
+## Multi-Provider AI Engine Architecture (`server/src/services/ai/`)
 
-- **Gemini Service (`server/src/services/gemini.service.ts`):** Official `@google/genai` SDK integration supporting streaming generation with abort controller cancellation.
-- **Chat Service & Controller (`server/src/services/chat.service.ts`, `server/src/controllers/chat.controller.ts`):** Manages user conversation ownership, historical context loading from SQLite, rate limiting, and SSE event streaming (`start`, `chunk`, `complete`, `error`).
-- **Frontend Chat (`src/services/chatService.ts`, `src/hooks/useChatUI.ts`, `ChatWorkspace.tsx`):** Real message submission, progressive text rendering, copy response, and generation stop controls.
+- **`aiProvider.types.ts`**: Shared interfaces for providers, options, and streaming results.
+- **`modelAvailability.service.ts`**: Verifies active provider configurations and status.
+- **`gemini.provider.ts`**: Primary and secondary Gemini integration featuring automatic exponential backoff & jitter retries for transient 503/429 errors.
+- **`groq.provider.ts`**: Optional Groq OpenAI-compatible provider (`https://api.groq.com/openai/v1`).
+- **`aiProvider.manager.ts`**: Orchestrates failover from Primary Gemini -> Fallback Gemini -> Groq.
 
 ## Setup Instructions
 
@@ -33,6 +35,10 @@ AetherChat provides a secure, scalable, and responsive conversational AI experie
    NODE_ENV=development
    SQLITE_DATABASE_PATH="./data/aetherchat.sqlite"
    GEMINI_API_KEY="your_gemini_api_key"
+   GEMINI_MODEL="gemini-3.8-flash"
+   GEMINI_FALLBACK_MODEL="gemini-1.5-flash"
+   GROQ_API_KEY=""
+   GROQ_MODEL="llama-3.3-70b-versatile"
    ```
 
 ## Development Instructions

@@ -45,6 +45,17 @@ export async function fetchMessagesApi(conversationId: number): Promise<Message[
   }
 }
 
+export async function fetchProviderStatusApi(): Promise<any> {
+  try {
+    const res = await fetch('/api/chat/providers', { credentials: 'include' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.success ? data.status : null;
+  } catch (error) {
+    return null;
+  }
+}
+
 export async function stopGenerationApi(conversationId: number): Promise<void> {
   try {
     await fetch('/api/chat/stop', {
@@ -64,7 +75,7 @@ export async function sendChatMessageStream(
   aiModel: string,
   onStart: (convId: number) => void,
   onChunk: (text: string) => void,
-  onComplete: (fullContent: string) => void,
+  onComplete: (fullContent: string, provider?: string, model?: string) => void,
   onError: (errMsg: string) => void
 ): Promise<() => void> {
   let isAborted = false;
@@ -100,6 +111,8 @@ export async function sendChatMessageStream(
     let buffer = '';
     let currentConvId = conversationId || 0;
     let accumulatedText = '';
+    let lastProvider = '';
+    let lastModel = '';
 
     while (!isAborted) {
       const { value, done } = await reader.read();
@@ -130,9 +143,11 @@ export async function sendChatMessageStream(
           onStart(currentConvId);
         } else if (eventName === 'chunk') {
           accumulatedText += parsed.text;
+          if (parsed.provider) lastProvider = parsed.provider;
+          if (parsed.model) lastModel = parsed.model;
           onChunk(parsed.text);
         } else if (eventName === 'complete') {
-          onComplete(parsed.content || accumulatedText);
+          onComplete(parsed.content || accumulatedText, parsed.provider || lastProvider, parsed.model || lastModel);
         } else if (eventName === 'error') {
           onError(parsed.message || 'Streaming error');
         }

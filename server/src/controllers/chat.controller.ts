@@ -9,13 +9,14 @@ import { db } from '../db/index.js';
 import { conversations, messages } from '../db/schema.js';
 import { eq, desc, asc } from 'drizzle-orm';
 import { sendMessageSchema } from '../validators/chat.validator.js';
-import { streamGeminiResponse } from '../services/gemini.service.js';
+import { generateMultiProviderStream } from '../services/ai/aiProvider.manager.js';
 import {
   verifyConversationOwnership,
   getConversationMessagesForContext,
   saveMessage,
   createNewConversation,
 } from '../services/chat.service.js';
+import { getProviderConfigStatus } from '../services/ai/modelAvailability.service.js';
 
 // Map to track ongoing generation controllers for cancellation
 const activeAbortControllers = new Map<string, AbortController>();
@@ -50,7 +51,10 @@ export async function createConversation(req: AuthRequest, res: Response): Promi
     }
 
     const { title, aiModel, systemPrompt } = req.body;
-    const convId = createNewConversation(userId, title || 'New Conversation', aiModel || 'gemini-3.8-flash');
+    const status = getProviderConfigStatus();
+    const defaultModel = aiModel || status.geminiModel;
+
+    const convId = createNewConversation(userId, title || 'New Conversation', defaultModel);
     if (systemPrompt) {
       db.update(conversations).set({ systemPrompt }).where(eq(conversations.id, convId)).run();
     }
@@ -105,10 +109,12 @@ export async function sendMessage(req: AuthRequest, res: Response): Promise<void
     }
 
     const { conversationId, content, aiModel } = validation.data;
+    const status = getProviderConfigStatus();
+    const defaultModel = aiModel || status.geminiModel;
 
     let convId = conversationId;
     if (!convId) {
-      convId = createNewConversation(userId, content.slice(0, 30) + '...', aiModel);
+      convId = createNewConversation(userId, content.slice(0, 30) + '...', defaultModel);
     } else {
       if (!verifyConversationOwnership(convId, userId)) {
         res.status(403).json({ success: false, message: 'Forbidden: Access denied' });
@@ -139,18 +145,33 @@ export async function sendMessage(req: AuthRequest, res: Response): Promise<void
     activeAbortControllers.set(abortKey, abortController);
 
     let fullAssistantResponse = '';
+    let usedProvider = 'Gemini';
+    let usedModel = defaultModel;
 
     try {
-      const stream = streamGeminiResponse(aiModel, history.slice(0, -1), content, abortController.signal);
+      const execResult = await generateMultiProviderStream({
+        model: defaultModel,
+        messages: history,
+        signal: abortController.signal,
+      });
 
-      for await (const chunk of stream) {
+      usedProvider = execResult.providerName;
+      usedModel = execResult.modelUsed;
+
+      for await (const chunk of execResult.stream) {
         fullAssistantResponse += chunk;
-        sendSseEvent('chunk', { text: chunk });
+        sendSseEvent('chunk', { text: chunk, provider: usedProvider, model: usedModel });
       }
 
       // Save assistant message upon successful completion
       const assistantMsgId = saveMessage(convId, 'model', fullAssistantResponse);
-      sendSseEvent('complete', { conversationId: convId, messageId: assistantMsgId, content: fullAssistantResponse });
+      sendSseEvent('complete', {
+        conversationId: convId,
+        messageId: assistantMsgId,
+        content: fullAssistantResponse,
+        provider: usedProvider,
+        model: usedModel,
+      });
     } catch (error: any) {
       if (abortController.signal.aborted) {
         if (fullAssistantResponse) {
@@ -158,8 +179,14 @@ export async function sendMessage(req: AuthRequest, res: Response): Promise<void
         }
         sendSseEvent('complete', { conversationId: convId, content: fullAssistantResponse, stopped: true });
       } else {
-        console.error('Streaming generation error:', error);
-        sendSseEvent('error', { message: error.message || 'AI generation failed' });
+        console.error('Multi-provider streaming error:', error);
+        let userFriendlyMsg = error.message || 'AI services are temporarily busy. Please try again.';
+        if (/503|unavailable|busy/i.test(userFriendlyMsg)) {
+          userFriendlyMsg = 'AI service is temporarily busy. Trying another available provider.';
+        } else if (/429|rate limit/i.test(userFriendlyMsg)) {
+          userFriendlyMsg = 'AI provider rate limit reached. Trying alternate provider if configured.';
+        }
+        sendSseEvent('error', { message: userFriendlyMsg });
       }
     } finally {
       activeAbortControllers.delete(abortKey);

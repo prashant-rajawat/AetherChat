@@ -100,8 +100,8 @@ export function initializeDatabase() {
       CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id, updated_at);
       CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
 
-      -- Migration: update deprecated gemini-2.5 models to gemini-3.8-flash
-      UPDATE conversations SET ai_model = 'gemini-3.8-flash' WHERE ai_model LIKE '%2.5%';
+      -- Migration: update deprecated models to gemini-3.8-flash
+      UPDATE conversations SET ai_model = 'gemini-3.8-flash' WHERE ai_model LIKE '%2.5%' OR ai_model LIKE '%1.5%';
     `);
     console.log(`✅ SQLite Database initialized successfully at ${dbPath}`);
   } catch (error) {
