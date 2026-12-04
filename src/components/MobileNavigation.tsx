@@ -47,8 +47,8 @@ export function MobileNavigation({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex md:hidden bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
-      <div className="relative w-80 max-w-full h-full bg-slate-50 dark:bg-slate-950 flex flex-col shadow-2xl">
+    <div className="fixed inset-0 z-50 flex md:hidden bg-black/60 backdrop-blur-xs animate-fadeIn">
+      <div className="relative w-72 max-w-full h-full bg-[#F3F3F5] dark:bg-[#151618] flex flex-col shadow-2xl">
         <Sidebar
           isOpen={true}
           onToggle={onClose}

@@ -4,9 +4,10 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { X, Settings, Shield, Cpu, Moon, User, Check } from 'lucide-react';
+import { X, Settings, Moon, User, Check, Cpu } from 'lucide-react';
 import { ThemeToggle } from './ThemeToggle.js';
 import { useAuth } from '../context/AuthContext.js';
+import { AVAILABLE_MODELS } from './ModelSelector.js';
 
 interface SettingsDialogProps {
   isOpen: boolean;
@@ -61,11 +62,11 @@ export function SettingsDialog({ isOpen, onClose, theme, setTheme }: SettingsDia
       });
 
       await refreshAuth();
-      setMessage('Settings saved successfully!');
+      setMessage('Settings saved successfully');
       setTimeout(() => {
         setMessage('');
         onClose();
-      }, 1200);
+      }, 1000);
     } catch (err) {
       setMessage('Failed to save settings.');
     } finally {
@@ -74,107 +75,117 @@ export function SettingsDialog({ isOpen, onClose, theme, setTheme }: SettingsDia
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn">
+      <div className="bg-white dark:bg-[#1E2022] border border-[#E5E5E8] dark:border-[#333538] rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden text-neutral-900 dark:text-[#F5F5F5]">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5E5E8] dark:border-[#26282B]">
           <div className="flex items-center space-x-2">
-            <Settings className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">Settings & Preferences</h2>
+            <Settings className="h-4 w-4 text-[#20B2AA]" />
+            <h2 className="text-sm font-semibold">Settings & Preferences</h2>
           </div>
           <button
             onClick={onClose}
             aria-label="Close settings"
-            className="p-2 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all"
+            className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-[#242629] transition-colors"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Body */}
-        <form onSubmit={handleSave} className="p-6 space-y-6 max-h-[75vh] overflow-y-auto">
+        <form onSubmit={handleSave} className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
           {message && (
-            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium text-center">
+            <div className="p-2.5 rounded-lg bg-teal-500/10 border border-teal-500/30 text-teal-600 dark:text-teal-400 text-xs font-medium text-center">
               {message}
             </div>
           )}
 
-          <div className="space-y-3">
-            <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider font-mono">Profile</h3>
-            <div className="space-y-2">
-              <label className="text-xs font-medium text-slate-700 dark:text-slate-300">Display Name</label>
+          {/* Profile Section */}
+          <div className="space-y-2">
+            <span className="text-[11px] font-semibold text-neutral-500 dark:text-[#777777] uppercase tracking-wider font-mono">
+              Profile
+            </span>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-neutral-700 dark:text-[#A1A1A1]">Display Name</label>
               <div className="relative">
-                <User className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                <User className="absolute left-3 top-2.5 h-3.5 w-3.5 text-neutral-400 dark:text-[#777777]" />
                 <input
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full pl-9 pr-3 py-2 rounded-lg bg-neutral-100 dark:bg-[#151618] border border-neutral-300 dark:border-[#333538] text-xs text-neutral-900 dark:text-white focus:outline-none focus:border-teal-500 transition-colors"
                 />
               </div>
             </div>
           </div>
 
-          <div className="space-y-3">
-            <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider font-mono">Appearance</h3>
-            <div className="flex items-center justify-between p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
-              <div className="flex items-center space-x-3">
-                <Moon className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+          {/* Appearance Section */}
+          <div className="space-y-2">
+            <span className="text-[11px] font-semibold text-neutral-500 dark:text-[#777777] uppercase tracking-wider font-mono">
+              Appearance
+            </span>
+            <div className="flex items-center justify-between p-3 rounded-xl bg-neutral-50 dark:bg-[#151618] border border-neutral-200 dark:border-[#333538]">
+              <div className="flex items-center space-x-2.5">
+                <Moon className="h-4 w-4 text-[#20B2AA]" />
                 <div>
-                  <p className="text-sm font-medium text-slate-900 dark:text-white">Theme Preference</p>
-                  <p className="text-xs text-slate-500">Select light, dark, or system mode.</p>
+                  <p className="text-xs font-medium text-neutral-900 dark:text-white">Theme</p>
+                  <p className="text-[11px] text-neutral-500 dark:text-[#777777]">Choose light, dark, or system preference.</p>
                 </div>
               </div>
               <ThemeToggle theme={theme} setTheme={setTheme} />
             </div>
           </div>
 
-          <div className="space-y-3">
-            <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider font-mono">AI Model & Instructions</h3>
-            <div className="space-y-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
+          {/* AI Model & System Prompt */}
+          <div className="space-y-2">
+            <span className="text-[11px] font-semibold text-neutral-500 dark:text-[#777777] uppercase tracking-wider font-mono">
+              AI Configuration
+            </span>
+            <div className="space-y-3 p-3.5 rounded-xl bg-neutral-50 dark:bg-[#151618] border border-neutral-200 dark:border-[#333538]">
               <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-slate-300">Default AI Model</label>
+                <label className="text-xs font-medium text-neutral-700 dark:text-[#A1A1A1]">Default Model</label>
                 <select
                   value={defaultModel}
                   onChange={(e) => setDefaultModel(e.target.value)}
-                  className="w-full mt-1.5 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full mt-1 p-2 rounded-lg bg-white dark:bg-[#202124] border border-neutral-300 dark:border-[#333538] text-xs text-neutral-900 dark:text-white focus:outline-none focus:border-teal-500"
                 >
-                  <option value="gemini-3.8-flash">Gemini 3.8 Flash (Primary)</option>
-                  <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (Fallback)</option>
-                  <option value="openai/gpt-oss-120b">Groq GPT OSS 120B</option>
-                  <option value="nvidia/nemotron-3.5-lightning-30b-a3b">NVIDIA Nemotron 30B</option>
+                  {AVAILABLE_MODELS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.provider})
+                    </option>
+                  ))}
                 </select>
               </div>
 
               <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-slate-300">Custom System Instructions</label>
+                <label className="text-xs font-medium text-neutral-700 dark:text-[#A1A1A1]">Custom System Instructions</label>
                 <textarea
                   rows={2}
                   value={systemInstructions}
                   onChange={(e) => setSystemInstructions(e.target.value)}
-                  placeholder="e.g., You are an expert TypeScript engineer..."
-                  className="w-full mt-1.5 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                  placeholder="e.g., Provide concise, structured explanations with runnable code examples..."
+                  className="w-full mt-1 p-2 rounded-lg bg-white dark:bg-[#202124] border border-neutral-300 dark:border-[#333538] text-xs text-neutral-900 dark:text-white focus:outline-none focus:border-teal-500 resize-none"
                 />
               </div>
             </div>
           </div>
 
-          {/* Footer */}
-          <div className="flex justify-end space-x-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+          {/* Footer Actions */}
+          <div className="flex justify-end space-x-2.5 pt-3 border-t border-[#E5E5E8] dark:border-[#26282B]">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-medium hover:bg-slate-300 dark:hover:bg-slate-700 transition-all"
+              className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-neutral-700 dark:text-[#A1A1A1] hover:bg-neutral-100 dark:hover:bg-[#242629] transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium shadow-md shadow-indigo-600/20 transition-all flex items-center space-x-1.5"
+              className="px-4 py-1.5 rounded-lg bg-[#20B2AA] hover:bg-[#2dd4bf] text-black text-xs font-semibold shadow-xs transition-colors flex items-center space-x-1.5"
             >
-              <Check className="h-4 w-4" />
-              <span>{saving ? 'Saving...' : 'Save Settings'}</span>
+              <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+              <span>{saving ? 'Saving...' : 'Save Changes'}</span>
             </button>
           </div>
         </form>

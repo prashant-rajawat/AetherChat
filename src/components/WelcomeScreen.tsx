@@ -4,70 +4,117 @@
  */
 
 import React from 'react';
-import { Sparkles, Code, Compass, Lightbulb, MessageSquareCode } from 'lucide-react';
+import { Sparkles, Code2, Search, Lightbulb, Terminal, ArrowRight, ShieldCheck } from 'lucide-react';
+import { MessageComposer } from './MessageComposer.js';
 
 interface WelcomeScreenProps {
-  onSelectPrompt: (prompt: string) => void;
+  composerText: string;
+  setComposerText: (text: string) => void;
+  onSendMessage: (text: string) => void;
+  onStopGeneration: () => void;
+  isGenerating: boolean;
+  selectedModel: string;
+  onSelectModel: (model: string) => void;
 }
 
-export function WelcomeScreen({ onSelectPrompt }: WelcomeScreenProps) {
-  const suggestions = [
+export function WelcomeScreen({
+  composerText,
+  setComposerText,
+  onSendMessage,
+  onStopGeneration,
+  isGenerating,
+  selectedModel,
+  onSelectModel,
+}: WelcomeScreenProps) {
+  const quickTopics = [
     {
-      icon: <Code className="h-4 w-4 text-indigo-500" />,
-      title: 'Analyze React Architecture',
-      prompt: 'Review and suggest best practices for a scalable React 19 component architecture.',
+      label: 'Architecture',
+      icon: <Code2 className="h-3.5 w-3.5 text-[#20B2AA]" />,
+      prompt: 'Review best practices for scalable TypeScript and full-stack AI platform architecture.',
     },
     {
-      icon: <Lightbulb className="h-4 w-4 text-amber-500" />,
-      title: 'Brainstorm Product Features',
-      prompt: 'Suggest 5 innovative features for an AI-powered productivity assistant.',
+      label: 'Research',
+      icon: <Search className="h-3.5 w-3.5 text-[#20B2AA]" />,
+      prompt: 'Explain multi-provider AI failover with exponential backoff and jitter.',
     },
     {
-      icon: <Compass className="h-4 w-4 text-emerald-500" />,
-      title: 'Explain TypeScript Generics',
-      prompt: 'Explain advanced TypeScript generics with clear, practical code examples.',
+      label: 'Express API',
+      icon: <Terminal className="h-3.5 w-3.5 text-[#20B2AA]" />,
+      prompt: 'Write a secure Express TypeScript endpoint with validation and error handling.',
     },
     {
-      icon: <MessageSquareCode className="h-4 w-4 text-purple-500" />,
-      title: 'Write Express API Endpoint',
-      prompt: 'Write a secure Express.js endpoint with TypeScript, Zod validation, and error handling.',
+      label: 'Brainstorm',
+      icon: <Lightbulb className="h-3.5 w-3.5 text-[#20B2AA]" />,
+      prompt: 'Suggest 5 innovative productivity features for an enterprise AI workspace.',
     },
   ];
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center p-6 max-w-3xl mx-auto text-center space-y-8 animate-fadeIn">
-      <div className="space-y-3">
-        <div className="inline-flex items-center space-x-2 px-3 py-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-xs font-medium">
-          <Sparkles className="h-3.5 w-3.5" />
-          <span>AetherChat Intelligent Assistant</span>
+    <div className="flex-1 flex flex-col justify-between items-center px-4 py-8 max-w-4xl w-full mx-auto animate-fadeIn min-h-0 select-none">
+      {/* Top Spacer */}
+      <div className="hidden sm:block h-8" />
+
+      {/* Center Section: Heading, Composer, and Quick Topic Pills */}
+      <div className="w-full flex flex-col items-center space-y-6 my-auto">
+        {/* Brand Icon and Heading (Perplexity Style) */}
+        <div className="text-center space-y-3">
+          <div className="inline-flex items-center justify-center h-10 w-10 rounded-xl bg-teal-500/10 border border-teal-500/30 text-[#20B2AA] mb-1">
+            <Sparkles className="h-5 w-5" />
+          </div>
+          <h1 className="text-3xl sm:text-4xl md:text-5xl font-semibold tracking-tight text-neutral-900 dark:text-[#F5F5F5] font-sans">
+            What do you want to know?
+          </h1>
+          <p className="text-xs sm:text-sm text-neutral-500 dark:text-[#A1A1A1] max-w-md mx-auto">
+            Intelligent inquiry with multi-provider failover across Gemini, Groq, and NVIDIA NIM.
+          </p>
         </div>
-        <h2 className="text-3xl md:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-          How can I assist you today?
-        </h2>
-        <p className="text-sm md:text-base text-slate-600 dark:text-slate-400 max-w-xl mx-auto">
-          Explore complex problems, write clean code, or brainstorm ideas with state-of-the-art AI assistance.
-        </p>
+
+        {/* Center Composer Box */}
+        <div className="w-full">
+          <MessageComposer
+            value={composerText}
+            onChange={setComposerText}
+            onSend={() => onSendMessage(composerText)}
+            onStop={onStopGeneration}
+            isGenerating={isGenerating}
+            selectedModel={selectedModel}
+            onSelectModel={onSelectModel}
+          />
+        </div>
+
+        {/* Topic Suggestion Pills (like Perplexity below the search box) */}
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-1 max-w-2xl px-2">
+          {quickTopics.map((topic, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => {
+                setComposerText(topic.prompt);
+              }}
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-full bg-neutral-100 dark:bg-[#202124] border border-neutral-200 dark:border-[#333538] hover:border-teal-500/50 hover:bg-neutral-200/60 dark:hover:bg-[#242629] text-xs font-medium text-neutral-700 dark:text-[#A1A1A1] hover:text-neutral-950 dark:hover:text-[#F5F5F5] transition-all cursor-pointer"
+            >
+              {topic.icon}
+              <span>{topic.label}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-2xl">
-        {suggestions.map((item, idx) => (
-          <button
-            key={idx}
-            onClick={() => onSelectPrompt(item.prompt)}
-            className="flex items-start space-x-3 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-500/50 hover:shadow-lg transition-all text-left group"
-          >
-            <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 shrink-0 group-hover:scale-110 transition-transform">
-              {item.icon}
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
-                {item.title}
-              </p>
-              <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">{item.prompt}</p>
-            </div>
-          </button>
-        ))}
-      </div>
+      {/* Quiet Footer Links (Perplexity Style) */}
+      <footer className="w-full pt-8 pb-2 text-center border-t border-transparent dark:border-[#26282B]/40">
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-neutral-500 dark:text-[#777777]">
+          <span>AetherChat Pro</span>
+          <span>·</span>
+          <span>Multi-Provider AI</span>
+          <span>·</span>
+          <span>SQLite Persistence</span>
+          <span>·</span>
+          <span className="flex items-center space-x-1 text-teal-600 dark:text-[#20B2AA]">
+            <ShieldCheck className="h-3 w-3" />
+            <span>Secure Enterprise Session</span>
+          </span>
+        </div>
+      </footer>
     </div>
   );
 }

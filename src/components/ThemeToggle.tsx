@@ -13,42 +13,45 @@ interface ThemeToggleProps {
 
 export function ThemeToggle({ theme, setTheme }: ThemeToggleProps) {
   return (
-    <div className="flex items-center space-x-1 bg-slate-200 dark:bg-slate-800 p-1 rounded-xl border border-slate-300 dark:border-slate-700">
+    <div className="flex items-center space-x-0.5 bg-neutral-200/80 dark:bg-[#151618] p-0.5 rounded-lg border border-neutral-300/80 dark:border-[#333538]">
       <button
+        type="button"
         onClick={() => setTheme('light')}
         title="Light Mode"
         aria-label="Light Mode"
-        className={`p-2 rounded-lg text-xs font-medium transition-all ${
+        className={`p-1.5 rounded-md text-xs font-medium transition-colors ${
           theme === 'light'
-            ? 'bg-white text-slate-900 shadow-sm'
-            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            ? 'bg-white text-neutral-900 shadow-xs'
+            : 'text-neutral-500 dark:text-[#777777] hover:text-neutral-900 dark:hover:text-white'
         }`}
       >
-        <Sun className="h-4 w-4" />
+        <Sun className="h-3.5 w-3.5" />
       </button>
       <button
+        type="button"
         onClick={() => setTheme('dark')}
         title="Dark Mode"
         aria-label="Dark Mode"
-        className={`p-2 rounded-lg text-xs font-medium transition-all ${
+        className={`p-1.5 rounded-md text-xs font-medium transition-colors ${
           theme === 'dark'
-            ? 'bg-slate-900 text-white shadow-sm'
-            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            ? 'bg-[#242629] text-white shadow-xs'
+            : 'text-neutral-500 dark:text-[#777777] hover:text-neutral-900 dark:hover:text-white'
         }`}
       >
-        <Moon className="h-4 w-4" />
+        <Moon className="h-3.5 w-3.5" />
       </button>
       <button
+        type="button"
         onClick={() => setTheme('system')}
         title="System Theme"
         aria-label="System Theme"
-        className={`p-2 rounded-lg text-xs font-medium transition-all ${
+        className={`p-1.5 rounded-md text-xs font-medium transition-colors ${
           theme === 'system'
-            ? 'bg-indigo-600 text-white shadow-sm'
-            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            ? 'bg-[#20B2AA] text-black font-semibold shadow-xs'
+            : 'text-neutral-500 dark:text-[#777777] hover:text-neutral-900 dark:hover:text-white'
         }`}
       >
-        <Monitor className="h-4 w-4" />
+        <Monitor className="h-3.5 w-3.5" />
       </button>
     </div>
   );

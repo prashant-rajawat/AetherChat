@@ -64,11 +64,12 @@ export async function createConversation(req: AuthRequest, res: Response): Promi
 
     const { title, aiModel, systemPrompt } = req.body;
     const status = getProviderConfigStatus();
-    const defaultModel = aiModel || status.geminiModel;
+    const cleanTitle = typeof title === 'string' && title.trim() ? title.trim() : 'New Conversation';
+    const cleanModel = typeof aiModel === 'string' && aiModel.trim() ? aiModel.trim() : status.geminiModel;
 
-    const convId = createNewConversation(userId, title || 'New Conversation', defaultModel);
-    if (systemPrompt) {
-      db.update(conversations).set({ systemPrompt }).where(eq(conversations.id, convId)).run();
+    const convId = createNewConversation(userId, cleanTitle, cleanModel);
+    if (systemPrompt && typeof systemPrompt === 'string') {
+      db.update(conversations).set({ systemPrompt: systemPrompt.trim() }).where(eq(conversations.id, convId)).run();
     }
 
     const newConversation = db.select().from(conversations).where(eq(conversations.id, convId)).get();
@@ -82,7 +83,7 @@ export async function updateConversation(req: AuthRequest, res: Response): Promi
   try {
     const userId = req.user?.id;
     const conversationId = Number(req.params.id);
-    const { title, isPinned, isArchived, systemPrompt } = req.body;
+    const { title, isPinned, isArchived, systemPrompt, aiModel } = req.body;
 
     if (!userId || !verifyConversationOwnership(conversationId, userId)) {
       res.status(403).json({ success: false, message: 'Forbidden' });
@@ -94,6 +95,7 @@ export async function updateConversation(req: AuthRequest, res: Response): Promi
     if (isPinned !== undefined) updates.isPinned = Boolean(isPinned);
     if (isArchived !== undefined) updates.isArchived = Boolean(isArchived);
     if (systemPrompt !== undefined) updates.systemPrompt = systemPrompt;
+    if (aiModel !== undefined) updates.aiModel = aiModel;
 
     db.update(conversations).set(updates).where(eq(conversations.id, conversationId)).run();
     const updated = db.select().from(conversations).where(eq(conversations.id, conversationId)).get();

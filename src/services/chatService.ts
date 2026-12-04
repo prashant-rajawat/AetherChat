@@ -20,12 +20,15 @@ export async function fetchConversationsApi(search?: string, sort?: string): Pro
   }
 }
 
-export async function createConversationApi(title?: string, aiModel = 'gemini-3.8-flash'): Promise<Conversation | null> {
+export async function createConversationApi(title?: string, aiModel?: string): Promise<Conversation | null> {
   try {
+    const cleanTitle = typeof title === 'string' && title.trim() ? title.trim() : 'New Conversation';
+    const cleanAiModel = typeof aiModel === 'string' && aiModel.trim() ? aiModel.trim() : 'gemini-3.8-flash';
+
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, aiModel }),
+      body: JSON.stringify({ title: cleanTitle, aiModel: cleanAiModel }),
       credentials: 'include',
     });
     const data = await res.json();
@@ -36,12 +39,18 @@ export async function createConversationApi(title?: string, aiModel = 'gemini-3.
   }
 }
 
-export async function updateConversationApi(id: number, updates: { title?: string; isPinned?: boolean; isArchived?: boolean }): Promise<Conversation | null> {
+export async function updateConversationApi(id: number, updates: { title?: string; isPinned?: boolean; isArchived?: boolean; aiModel?: string }): Promise<Conversation | null> {
   try {
+    const safeUpdates: any = {};
+    if (typeof updates?.title === 'string') safeUpdates.title = updates.title.trim();
+    if (typeof updates?.isPinned === 'boolean') safeUpdates.isPinned = updates.isPinned;
+    if (typeof updates?.isArchived === 'boolean') safeUpdates.isArchived = updates.isArchived;
+    if (typeof updates?.aiModel === 'string' && updates.aiModel.trim()) safeUpdates.aiModel = updates.aiModel.trim();
+
     const res = await fetch(`/api/chat/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updates),
+      body: JSON.stringify(safeUpdates),
       credentials: 'include',
     });
     const data = await res.json();
@@ -92,10 +101,12 @@ export async function fetchMessagesApi(conversationId: number): Promise<Message[
 
 export async function submitFeedbackApi(messageId: number, rating: number, comment?: string): Promise<boolean> {
   try {
+    const safeRating = Number(rating) || 0;
+    const safeComment = typeof comment === 'string' ? comment.trim() : undefined;
     const res = await fetch(`/api/chat/messages/${messageId}/feedback`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rating, comment }),
+      body: JSON.stringify({ rating: safeRating, comment: safeComment }),
       credentials: 'include',
     });
     const data = await res.json();
@@ -118,10 +129,11 @@ export async function fetchProviderStatusApi(): Promise<any> {
 
 export async function stopGenerationApi(conversationId: number): Promise<void> {
   try {
+    const safeId = typeof conversationId === 'number' && Number.isFinite(conversationId) ? conversationId : 0;
     await fetch('/api/chat/stop', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ conversationId }),
+      body: JSON.stringify({ conversationId: safeId }),
       credentials: 'include',
     });
   } catch (error) {
@@ -148,10 +160,14 @@ export async function sendChatMessageStream(
   };
 
   try {
+    const safeConvId = typeof conversationId === 'number' && Number.isFinite(conversationId) ? conversationId : null;
+    const safeContent = typeof content === 'string' ? content : '';
+    const safeModel = typeof aiModel === 'string' && aiModel.trim() ? aiModel.trim() : 'gemini-3.8-flash';
+
     const res = await fetch('/api/chat/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ conversationId, content, aiModel }),
+      body: JSON.stringify({ conversationId: safeConvId, content: safeContent, aiModel: safeModel }),
       credentials: 'include',
     });
 

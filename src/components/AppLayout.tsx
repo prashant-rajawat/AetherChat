@@ -29,6 +29,8 @@ export function AppLayout() {
     setSearchQuery,
     composerText,
     setComposerText,
+    selectedModel,
+    changeModel,
     isGenerating,
     errorMsg,
     createNewChat,
@@ -45,15 +47,15 @@ export function AppLayout() {
   const [isAdminOpen, setIsAdminOpen] = useState(false);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans selection:bg-indigo-500 selection:text-white">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#F9F9FA] dark:bg-[#191A1C] text-neutral-900 dark:text-[#F5F5F5] font-sans selection:bg-teal-500/30 selection:text-teal-200">
       {/* Desktop Sidebar */}
-      <div className="hidden md:flex h-full">
+      <div className="hidden md:flex h-full shrink-0">
         <Sidebar
           isOpen={isSidebarOpen}
           onToggle={() => setIsSidebarOpen(!isSidebarOpen)}
           sessions={sessions}
           activeSessionId={activeSessionId}
-          onNewChat={createNewChat}
+          onNewChat={() => createNewChat()}
           onSelectSession={selectSession}
           onDeleteSession={deleteSession}
           onRenameSession={renameSession}
@@ -74,7 +76,7 @@ export function AppLayout() {
         onClose={() => setIsMobileNavOpen(false)}
         sessions={sessions}
         activeSessionId={activeSessionId}
-        onNewChat={createNewChat}
+        onNewChat={() => createNewChat()}
         onSelectSession={selectSession}
         onDeleteSession={deleteSession}
         onRenameSession={renameSession}
@@ -101,6 +103,8 @@ export function AppLayout() {
         onStopGeneration={stopGeneration}
         isGenerating={isGenerating}
         errorMsg={errorMsg}
+        selectedModel={selectedModel}
+        onSelectModel={changeModel}
       />
 
       {/* Settings Modal */}

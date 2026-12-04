@@ -23,6 +23,7 @@ export function useChatUI() {
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [composerText, setComposerText] = useState<string>('');
+  const [selectedModel, setSelectedModel] = useState<string>('gemini-3.8-flash');
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [abortHandler, setAbortHandler] = useState<(() => void) | null>(null);
@@ -63,11 +64,14 @@ export function useChatUI() {
 
   const activeSession = sessions.find((s) => s.id === activeSessionId) || null;
 
-  const createNewChat = async () => {
-    const newConv = await createConversationApi('New Conversation');
+  const createNewChat = async (modelOverride?: string) => {
+    const cleanModel = typeof modelOverride === 'string' && modelOverride.trim() ? modelOverride.trim() : undefined;
+    const modelToUse = cleanModel || selectedModel || 'gemini-3.8-flash';
+    const newConv = await createConversationApi('New Conversation', modelToUse);
     if (newConv) {
       setSessions((prev) => [newConv, ...prev]);
       setActiveSessionId(newConv.id);
+      setSelectedModel(newConv.aiModel || modelToUse);
       setMessages([]);
       setComposerText('');
       setErrorMsg(null);
@@ -76,8 +80,22 @@ export function useChatUI() {
 
   const selectSession = (id: number) => {
     setActiveSessionId(id);
+    const targetSession = sessions.find((s) => s.id === id);
+    if (targetSession?.aiModel) {
+      setSelectedModel(targetSession.aiModel);
+    }
     setComposerText('');
     setErrorMsg(null);
+  };
+
+  const changeModel = async (newModel: string) => {
+    setSelectedModel(newModel);
+    if (activeSessionId) {
+      const updated = await updateConversationApi(activeSessionId, { aiModel: newModel });
+      if (updated) {
+        setSessions((prev) => prev.map((s) => (s.id === activeSessionId ? updated : s)));
+      }
+    }
   };
 
   const deleteSession = async (id: number, e?: React.MouseEvent) => {
@@ -210,6 +228,8 @@ export function useChatUI() {
     setSearchQuery,
     composerText,
     setComposerText,
+    selectedModel,
+    changeModel,
     isGenerating,
     errorMsg,
     createNewChat,

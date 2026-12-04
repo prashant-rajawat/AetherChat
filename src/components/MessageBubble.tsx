@@ -4,9 +4,10 @@
  */
 
 import React, { useState } from 'react';
-import { Bot, User, Copy, Check, Cpu, ThumbsUp, ThumbsDown } from 'lucide-react';
+import { Sparkles, User, Copy, Check, ThumbsUp, ThumbsDown, Cpu } from 'lucide-react';
 import { Message } from '../types/index.js';
 import { submitFeedbackApi } from '../services/chatService.js';
+import { MarkdownRenderer } from './MarkdownRenderer.js';
 
 interface MessageBubbleProps {
   message: Message;
@@ -35,83 +36,104 @@ export function MessageBubble({ message }: MessageBubbleProps) {
     minute: '2-digit',
   });
 
+  if (isUser) {
+    return (
+      <div className="w-full max-w-3xl mx-auto py-2 flex flex-col items-end group animate-fadeIn">
+        <div className="flex items-center space-x-2 text-[11px] text-neutral-400 dark:text-[#777777] mb-1 px-1">
+          <span className="font-medium text-neutral-600 dark:text-[#A1A1A1]">You</span>
+          <span>·</span>
+          <span className="font-mono">{formattedTime}</span>
+        </div>
+
+        {/* Clean, Non-Saturated User Message Card */}
+        <div className="max-w-[90%] sm:max-w-[85%] rounded-2xl px-4 py-3 bg-neutral-200/80 dark:bg-[#242629] border border-neutral-300/80 dark:border-[#333538] text-neutral-900 dark:text-[#F5F5F5] text-sm md:text-base leading-relaxed whitespace-pre-wrap select-text">
+          {message.content}
+        </div>
+      </div>
+    );
+  }
+
+  // Assistant Response (Perplexity Style)
   return (
-    <div className={`flex items-start space-x-3 w-full py-4 group ${isUser ? 'flex-row-reverse space-x-reverse' : ''}`}>
-      <div
-        className={`h-8 w-8 rounded-xl flex items-center justify-center shrink-0 shadow-md ${
-          isUser
-            ? 'bg-indigo-600 text-white font-bold text-xs'
-            : 'bg-gradient-to-tr from-purple-600 to-pink-600 text-white font-bold text-xs'
-        }`}
-      >
-        {isUser ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
+    <div className="w-full max-w-3xl mx-auto py-4 flex flex-col items-start group animate-fadeIn border-b border-neutral-100 dark:border-[#26282B]/60 pb-6">
+      {/* Response Header */}
+      <div className="flex items-center space-x-2.5 mb-2.5">
+        <div className="h-6 w-6 rounded-md bg-teal-500/10 border border-teal-500/30 text-[#20B2AA] flex items-center justify-center shrink-0">
+          <Sparkles className="h-3.5 w-3.5" />
+        </div>
+        <div className="flex items-center space-x-2 text-xs">
+          <span className="font-semibold text-neutral-900 dark:text-[#F5F5F5]">AetherChat</span>
+          {message.provider && (
+            <>
+              <span className="text-neutral-400 dark:text-[#777777]">·</span>
+              <span className="text-[11px] font-mono text-teal-600 dark:text-[#20B2AA] bg-teal-500/10 px-1.5 py-0.5 rounded">
+                {message.model || message.provider}
+              </span>
+            </>
+          )}
+          <span className="text-neutral-400 dark:text-[#777777]">·</span>
+          <span className="text-[11px] text-neutral-400 dark:text-[#777777] font-mono">{formattedTime}</span>
+        </div>
       </div>
 
-      <div className={`max-w-[85%] space-y-1 ${isUser ? 'text-right' : 'text-left'}`}>
-        <div className={`flex items-center space-x-2 px-1 ${isUser ? 'justify-end' : ''}`}>
-          <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-            {isUser ? 'You' : 'AetherChat Multi-Engine AI'}
-          </span>
-          <span className="text-[10px] text-slate-400 font-mono">{formattedTime}</span>
-          {!isUser && message.provider && (
-            <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-mono bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
-              <Cpu className="h-2.5 w-2.5" />
-              <span>{message.provider}</span>
-            </span>
-          )}
-        </div>
+      {/* Response Content using MarkdownRenderer */}
+      <div className="w-full pl-0 sm:pl-8">
+        <MarkdownRenderer content={message.content} />
 
-        <div className="relative group/bubble space-y-2">
-          <div
-            className={`p-4 rounded-2xl text-xs md:text-sm leading-relaxed shadow-sm whitespace-pre-wrap font-sans ${
-              isUser
-                ? 'bg-indigo-600 text-white rounded-tr-none'
-                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-tl-none'
-            }`}
-          >
-            {message.content}
+        {/* Message Actions Bar (Perplexity Style: Copy & Feedback) */}
+        {message.content && (
+          <div className="flex items-center space-x-1.5 pt-4 mt-2">
+            <button
+              type="button"
+              onClick={handleCopy}
+              title="Copy answer"
+              aria-label="Copy answer"
+              className="flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs text-neutral-500 dark:text-[#A1A1A1] hover:text-neutral-900 dark:hover:text-[#F5F5F5] hover:bg-neutral-200/60 dark:hover:bg-[#202124] transition-colors"
+            >
+              {copied ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-teal-500" />
+                  <span className="text-teal-500 text-[11px]">Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  <span className="text-[11px]">Copy</span>
+                </>
+              )}
+            </button>
+
+            <div className="h-3.5 w-px bg-neutral-200 dark:bg-[#333538] mx-1" />
+
+            <button
+              type="button"
+              onClick={() => handleFeedback(1)}
+              title="Good response"
+              aria-label="Thumbs up"
+              className={`p-1.5 rounded-md transition-colors ${
+                feedbackGiven === 1
+                  ? 'text-teal-500 bg-teal-500/10'
+                  : 'text-neutral-400 dark:text-[#777777] hover:text-teal-500 hover:bg-neutral-200/60 dark:hover:bg-[#202124]'
+              }`}
+            >
+              <ThumbsUp className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleFeedback(-1)}
+              title="Poor response"
+              aria-label="Thumbs down"
+              className={`p-1.5 rounded-md transition-colors ${
+                feedbackGiven === -1
+                  ? 'text-rose-500 bg-rose-500/10'
+                  : 'text-neutral-400 dark:text-[#777777] hover:text-rose-500 hover:bg-neutral-200/60 dark:hover:bg-[#202124]'
+              }`}
+            >
+              <ThumbsDown className="h-3.5 w-3.5" />
+            </button>
           </div>
-
-          {!isUser && message.content && (
-            <div className="flex items-center space-x-2 px-1">
-              <button
-                onClick={handleCopy}
-                title="Copy response"
-                aria-label="Copy response"
-                className="flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-slate-200/60 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700 text-[11px] transition-all"
-              >
-                {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-                <span>{copied ? 'Copied' : 'Copy'}</span>
-              </button>
-
-              <button
-                onClick={() => handleFeedback(1)}
-                title="Thumbs up"
-                aria-label="Thumbs up"
-                className={`p-1.5 rounded-lg transition-all ${
-                  feedbackGiven === 1
-                    ? 'bg-emerald-500/20 text-emerald-500'
-                    : 'bg-slate-200/60 dark:bg-slate-800 text-slate-500 hover:text-emerald-500'
-                }`}
-              >
-                <ThumbsUp className="h-3.5 w-3.5" />
-              </button>
-
-              <button
-                onClick={() => handleFeedback(-1)}
-                title="Thumbs down"
-                aria-label="Thumbs down"
-                className={`p-1.5 rounded-lg transition-all ${
-                  feedbackGiven === -1
-                    ? 'bg-rose-500/20 text-rose-500'
-                    : 'bg-slate-200/60 dark:bg-slate-800 text-slate-500 hover:text-rose-500'
-                }`}
-              >
-                <ThumbsDown className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
-        </div>
+        )}
       </div>
     </div>
   );
