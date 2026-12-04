@@ -15,11 +15,15 @@ interface MobileNavigationProps {
   onNewChat: () => void;
   onSelectSession: (id: number) => void;
   onDeleteSession: (id: number, e?: React.MouseEvent) => void;
+  onRenameSession: (id: number, title: string) => void;
+  onPinSession: (id: number, isPinned: boolean) => void;
+  onArchiveSession: (id: number, isArchived: boolean) => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   theme: 'light' | 'dark' | 'system';
   setTheme: (theme: 'light' | 'dark' | 'system') => void;
   onOpenSettings: () => void;
+  onOpenAdmin: () => void;
 }
 
 export function MobileNavigation({
@@ -30,11 +34,15 @@ export function MobileNavigation({
   onNewChat,
   onSelectSession,
   onDeleteSession,
+  onRenameSession,
+  onPinSession,
+  onArchiveSession,
   searchQuery,
   setSearchQuery,
   theme,
   setTheme,
   onOpenSettings,
+  onOpenAdmin,
 }: MobileNavigationProps) {
   if (!isOpen) return null;
 
@@ -55,12 +63,19 @@ export function MobileNavigation({
             onClose();
           }}
           onDeleteSession={onDeleteSession}
+          onRenameSession={onRenameSession}
+          onPinSession={onPinSession}
+          onArchiveSession={onArchiveSession}
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
           theme={theme}
           setTheme={setTheme}
           onOpenSettings={() => {
             onOpenSettings();
+            onClose();
+          }}
+          onOpenAdmin={() => {
+            onOpenAdmin();
             onClose();
           }}
         />

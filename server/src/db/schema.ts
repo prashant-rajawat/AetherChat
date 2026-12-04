@@ -12,6 +12,7 @@ export const users = sqliteTable('users', {
   email: text('email').notNull().unique(),
   passwordHash: text('password_hash').notNull(),
   role: text('role', { enum: ['user', 'admin'] }).notNull().default('user'),
+  status: text('status', { enum: ['active', 'suspended'] }).notNull().default('active'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
@@ -31,6 +32,7 @@ export const conversations = sqliteTable('conversations', {
   aiModel: text('ai_model').notNull().default('gemini-3.8-flash'),
   systemPrompt: text('system_prompt'),
   isPinned: integer('is_pinned', { mode: 'boolean' }).notNull().default(false),
+  isArchived: integer('is_archived', { mode: 'boolean' }).notNull().default(false),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
@@ -40,6 +42,9 @@ export const messages = sqliteTable('messages', {
   conversationId: integer('conversation_id').notNull().references(() => conversations.id, { onDelete: 'cascade' }),
   role: text('role', { enum: ['user', 'model', 'system'] }).notNull(),
   content: text('content').notNull(),
+  attachmentUrl: text('attachment_url'),
+  attachmentName: text('attachment_name'),
+  attachmentType: text('attachment_type'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
@@ -48,6 +53,9 @@ export const userPreferences = sqliteTable('user_preferences', {
   userId: integer('user_id').notNull().unique().references(() => users.id, { onDelete: 'cascade' }),
   theme: text('theme', { enum: ['light', 'dark', 'system'] }).notNull().default('dark'),
   chatbotName: text('chatbot_name').notNull().default('AetherChat'),
+  defaultProvider: text('default_provider').notNull().default('Gemini'),
+  defaultModel: text('default_model').notNull().default('gemini-3.8-flash'),
+  systemInstructions: text('system_instructions'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
@@ -56,7 +64,7 @@ export const feedback = sqliteTable('feedback', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   messageId: integer('message_id').notNull().references(() => messages.id, { onDelete: 'cascade' }),
-  rating: integer('rating').notNull(),
+  rating: integer('rating').notNull(), // 1 for thumbs up, -1 for thumbs down
   comment: text('comment'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });

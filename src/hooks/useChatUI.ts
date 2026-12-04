@@ -3,11 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Conversation, Message } from '../types/index.js';
 import {
   fetchConversationsApi,
   createConversationApi,
+  updateConversationApi,
+  deleteConversationApi,
   fetchMessagesApi,
   sendChatMessageStream,
   stopGenerationApi,
@@ -25,15 +27,28 @@ export function useChatUI() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [abortHandler, setAbortHandler] = useState<(() => void) | null>(null);
 
+  const loadConversations = useCallback(async (query?: string) => {
+    const data = await fetchConversationsApi(query);
+    setSessions(data);
+    return data;
+  }, []);
+
   // Load conversations on mount
   useEffect(() => {
-    fetchConversationsApi().then((data) => {
-      setSessions(data);
+    loadConversations().then((data) => {
       if (data.length > 0 && !activeSessionId) {
         setActiveSessionId(data[0].id);
       }
     });
-  }, []);
+  }, [loadConversations, activeSessionId]);
+
+  // Search effect
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadConversations(searchQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery, loadConversations]);
 
   // Load messages when activeSessionId changes
   useEffect(() => {
@@ -67,15 +82,39 @@ export function useChatUI() {
 
   const deleteSession = async (id: number, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    const updated = sessions.filter((s) => s.id !== id);
-    setSessions(updated);
-    if (activeSessionId === id) {
-      if (updated.length > 0) {
-        setActiveSessionId(updated[0].id);
-      } else {
-        setActiveSessionId(null);
-        setMessages([]);
+    const success = await deleteConversationApi(id);
+    if (success) {
+      const updated = sessions.filter((s) => s.id !== id);
+      setSessions(updated);
+      if (activeSessionId === id) {
+        if (updated.length > 0) {
+          setActiveSessionId(updated[0].id);
+        } else {
+          setActiveSessionId(null);
+          setMessages([]);
+        }
       }
+    }
+  };
+
+  const renameSession = async (id: number, title: string) => {
+    const updated = await updateConversationApi(id, { title });
+    if (updated) {
+      setSessions((prev) => prev.map((s) => (s.id === id ? updated : s)));
+    }
+  };
+
+  const pinSession = async (id: number, isPinned: boolean) => {
+    const updated = await updateConversationApi(id, { isPinned });
+    if (updated) {
+      setSessions((prev) => prev.map((s) => (s.id === id ? updated : s)));
+    }
+  };
+
+  const archiveSession = async (id: number, isArchived: boolean) => {
+    const updated = await updateConversationApi(id, { isArchived });
+    if (updated) {
+      setSessions((prev) => prev.map((s) => (s.id === id ? updated : s)));
     }
   };
 
@@ -126,7 +165,7 @@ export function useChatUI() {
       (convId) => {
         if (!activeSessionId) {
           setActiveSessionId(convId);
-          fetchConversationsApi().then(setSessions);
+          loadConversations();
         }
       },
       (chunkText) => {
@@ -145,7 +184,7 @@ export function useChatUI() {
           )
         );
         if (activeSessionId) {
-          fetchConversationsApi().then(setSessions);
+          loadConversations();
         }
       },
       (errMsg) => {
@@ -176,6 +215,9 @@ export function useChatUI() {
     createNewChat,
     selectSession,
     deleteSession,
+    renameSession,
+    pinSession,
+    archiveSession,
     sendMessage,
     stopGeneration,
   };

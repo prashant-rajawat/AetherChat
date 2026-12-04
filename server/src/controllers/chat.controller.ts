@@ -6,8 +6,8 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.middleware.js';
 import { db } from '../db/index.js';
-import { conversations, messages } from '../db/schema.js';
-import { eq, desc, asc } from 'drizzle-orm';
+import { conversations, messages, feedback } from '../db/schema.js';
+import { eq, desc, asc, like, or } from 'drizzle-orm';
 import { sendMessageSchema } from '../validators/chat.validator.js';
 import { generateMultiProviderStream } from '../services/ai/aiProvider.manager.js';
 import {
@@ -29,14 +29,26 @@ export async function getConversations(req: AuthRequest, res: Response): Promise
       return;
     }
 
-    const userConversations = db
-      .select()
-      .from(conversations)
-      .where(eq(conversations.userId, userId))
-      .orderBy(desc(conversations.updatedAt))
-      .all();
+    const searchQuery = (req.query.search as string) || '';
+    const sortBy = (req.query.sort as string) || 'updated'; // newest, oldest, updated
 
-    res.status(200).json({ success: true, conversations: userConversations });
+    let query = db.select().from(conversations).where(eq(conversations.userId, userId));
+    const allConvs = query.all();
+
+    let filtered = allConvs.filter((c) => {
+      if (!searchQuery) return true;
+      return c.title.toLowerCase().includes(searchQuery.toLowerCase());
+    });
+
+    if (sortBy === 'newest') {
+      filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    } else if (sortBy === 'oldest') {
+      filtered.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    } else {
+      filtered.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    }
+
+    res.status(200).json({ success: true, conversations: filtered });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message || 'Error fetching conversations' });
   }
@@ -63,6 +75,66 @@ export async function createConversation(req: AuthRequest, res: Response): Promi
     res.status(201).json({ success: true, conversation: newConversation });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message || 'Error creating conversation' });
+  }
+}
+
+export async function updateConversation(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const userId = req.user?.id;
+    const conversationId = Number(req.params.id);
+    const { title, isPinned, isArchived, systemPrompt } = req.body;
+
+    if (!userId || !verifyConversationOwnership(conversationId, userId)) {
+      res.status(403).json({ success: false, message: 'Forbidden' });
+      return;
+    }
+
+    const updates: any = { updatedAt: new Date().toISOString() };
+    if (title !== undefined) updates.title = title.trim();
+    if (isPinned !== undefined) updates.isPinned = Boolean(isPinned);
+    if (isArchived !== undefined) updates.isArchived = Boolean(isArchived);
+    if (systemPrompt !== undefined) updates.systemPrompt = systemPrompt;
+
+    db.update(conversations).set(updates).where(eq(conversations.id, conversationId)).run();
+    const updated = db.select().from(conversations).where(eq(conversations.id, conversationId)).get();
+
+    res.status(200).json({ success: true, conversation: updated });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message || 'Error updating conversation' });
+  }
+}
+
+export async function deleteConversation(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const userId = req.user?.id;
+    const conversationId = Number(req.params.id);
+
+    if (!userId || !verifyConversationOwnership(conversationId, userId)) {
+      res.status(403).json({ success: false, message: 'Forbidden' });
+      return;
+    }
+
+    db.delete(conversations).where(eq(conversations.id, conversationId)).run();
+    res.status(200).json({ success: true, message: 'Conversation deleted successfully' });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message || 'Error deleting conversation' });
+  }
+}
+
+export async function clearMessages(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const userId = req.user?.id;
+    const conversationId = Number(req.params.id);
+
+    if (!userId || !verifyConversationOwnership(conversationId, userId)) {
+      res.status(403).json({ success: false, message: 'Forbidden' });
+      return;
+    }
+
+    db.delete(messages).where(eq(messages.conversationId, conversationId)).run();
+    res.status(200).json({ success: true, message: 'Conversation history cleared successfully' });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message || 'Error clearing conversation history' });
   }
 }
 
@@ -224,5 +296,29 @@ export async function stopGeneration(req: AuthRequest, res: Response): Promise<v
     res.status(200).json({ success: true, message: 'Generation stopped' });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message || 'Error stopping generation' });
+  }
+}
+
+export async function submitFeedback(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const userId = req.user?.id;
+    const messageId = Number(req.params.messageId);
+    const { rating, comment } = req.body;
+
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    db.insert(feedback).values({
+      userId,
+      messageId,
+      rating: Number(rating),
+      comment,
+    }).run();
+
+    res.status(201).json({ success: true, message: 'Feedback submitted successfully' });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message || 'Error submitting feedback' });
   }
 }

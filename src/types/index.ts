@@ -27,7 +27,16 @@ export interface Conversation {
   aiModel: string;
   systemPrompt?: string;
   isPinned: boolean;
+  isArchived: boolean;
   updatedAt: string;
+}
+
+export interface UserPreferences {
+  theme: 'light' | 'dark' | 'system';
+  chatbotName: string;
+  defaultProvider: string;
+  defaultModel: string;
+  systemInstructions?: string | null;
 }
 
 export interface HealthStatus {

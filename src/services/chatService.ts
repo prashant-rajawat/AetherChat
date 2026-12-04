@@ -5,9 +5,12 @@
 
 import { Conversation, Message } from '../types/index.js';
 
-export async function fetchConversationsApi(): Promise<Conversation[]> {
+export async function fetchConversationsApi(search?: string, sort?: string): Promise<Conversation[]> {
   try {
-    const res = await fetch('/api/chat', { credentials: 'include' });
+    const params = new URLSearchParams();
+    if (search) params.append('search', search);
+    if (sort) params.append('sort', sort);
+    const res = await fetch(`/api/chat?${params.toString()}`, { credentials: 'include' });
     if (!res.ok) return [];
     const data = await res.json();
     return data.success ? data.conversations : [];
@@ -33,6 +36,48 @@ export async function createConversationApi(title?: string, aiModel = 'gemini-3.
   }
 }
 
+export async function updateConversationApi(id: number, updates: { title?: string; isPinned?: boolean; isArchived?: boolean }): Promise<Conversation | null> {
+  try {
+    const res = await fetch(`/api/chat/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates),
+      credentials: 'include',
+    });
+    const data = await res.json();
+    return data.success ? data.conversation : null;
+  } catch (error) {
+    console.error('Error updating conversation:', error);
+    return null;
+  }
+}
+
+export async function deleteConversationApi(id: number): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/chat/${id}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    const data = await res.json();
+    return data.success;
+  } catch (error) {
+    return false;
+  }
+}
+
+export async function clearMessagesApi(id: number): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/chat/${id}/messages`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    const data = await res.json();
+    return data.success;
+  } catch (error) {
+    return false;
+  }
+}
+
 export async function fetchMessagesApi(conversationId: number): Promise<Message[]> {
   try {
     const res = await fetch(`/api/chat/conversations/${conversationId}/messages`, { credentials: 'include' });
@@ -42,6 +87,21 @@ export async function fetchMessagesApi(conversationId: number): Promise<Message[
   } catch (error) {
     console.error('Error fetching messages:', error);
     return [];
+  }
+}
+
+export async function submitFeedbackApi(messageId: number, rating: number, comment?: string): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/chat/messages/${messageId}/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating, comment }),
+      credentials: 'include',
+    });
+    const data = await res.json();
+    return data.success;
+  } catch (error) {
+    return false;
   }
 }
 

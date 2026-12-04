@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
-import { X, Settings, Shield, Cpu, Moon } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, Settings, Shield, Cpu, Moon, User, Check } from 'lucide-react';
 import { ThemeToggle } from './ThemeToggle.js';
+import { useAuth } from '../context/AuthContext.js';
 
 interface SettingsDialogProps {
   isOpen: boolean;
@@ -15,7 +16,62 @@ interface SettingsDialogProps {
 }
 
 export function SettingsDialog({ isOpen, onClose, theme, setTheme }: SettingsDialogProps) {
+  const { user, refreshAuth } = useAuth();
+  const [name, setName] = useState(user?.name || '');
+  const [defaultModel, setDefaultModel] = useState('gemini-3.8-flash');
+  const [systemInstructions, setSystemInstructions] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    if (user) {
+      setName(user.name);
+    }
+    fetch('/api/users/profile', { credentials: 'include' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success && data.preferences) {
+          if (data.preferences.defaultModel) setDefaultModel(data.preferences.defaultModel);
+          if (data.preferences.systemInstructions) setSystemInstructions(data.preferences.systemInstructions);
+        }
+      })
+      .catch(() => {});
+  }, [isOpen, user]);
+
   if (!isOpen) return null;
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setMessage('');
+
+    try {
+      await fetch('/api/users/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+        credentials: 'include',
+      });
+
+      await fetch('/api/users/preferences', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ theme, defaultModel, systemInstructions }),
+        credentials: 'include',
+      });
+
+      await refreshAuth();
+      setMessage('Settings saved successfully!');
+      setTimeout(() => {
+        setMessage('');
+        onClose();
+      }, 1200);
+    } catch (err) {
+      setMessage('Failed to save settings.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
@@ -24,7 +80,7 @@ export function SettingsDialog({ isOpen, onClose, theme, setTheme }: SettingsDia
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center space-x-2">
             <Settings className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">Settings</h2>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">Settings & Preferences</h2>
           </div>
           <button
             onClick={onClose}
@@ -36,7 +92,29 @@ export function SettingsDialog({ isOpen, onClose, theme, setTheme }: SettingsDia
         </div>
 
         {/* Body */}
-        <div className="p-6 space-y-6">
+        <form onSubmit={handleSave} className="p-6 space-y-6 max-h-[75vh] overflow-y-auto">
+          {message && (
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium text-center">
+              {message}
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider font-mono">Profile</h3>
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-slate-700 dark:text-slate-300">Display Name</label>
+              <div className="relative">
+                <User className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+            </div>
+          </div>
+
           <div className="space-y-3">
             <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider font-mono">Appearance</h3>
             <div className="flex items-center justify-between p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
@@ -52,44 +130,54 @@ export function SettingsDialog({ isOpen, onClose, theme, setTheme }: SettingsDia
           </div>
 
           <div className="space-y-3">
-            <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider font-mono">AI Model Configuration</h3>
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 space-y-2">
-              <div className="flex items-center space-x-3">
-                <Cpu className="h-5 w-5 text-purple-600 dark:text-purple-400" />
-                <div>
-                  <p className="text-sm font-medium text-slate-900 dark:text-white">Default Assistant Model</p>
-                  <p className="text-xs text-slate-500">Gemini 2.5 Flash (Phase 1 UI Shell)</p>
-                </div>
+            <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider font-mono">AI Model & Instructions</h3>
+            <div className="space-y-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
+              <div>
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-300">Default AI Model</label>
+                <select
+                  value={defaultModel}
+                  onChange={(e) => setDefaultModel(e.target.value)}
+                  className="w-full mt-1.5 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="gemini-3.8-flash">Gemini 3.8 Flash (Primary)</option>
+                  <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (Fallback)</option>
+                  <option value="openai/gpt-oss-120b">Groq GPT OSS 120B</option>
+                  <option value="nvidia/nemotron-3.5-lightning-30b-a3b">NVIDIA Nemotron 30B</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-300">Custom System Instructions</label>
+                <textarea
+                  rows={2}
+                  value={systemInstructions}
+                  onChange={(e) => setSystemInstructions(e.target.value)}
+                  placeholder="e.g., You are an expert TypeScript engineer..."
+                  className="w-full mt-1.5 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                />
               </div>
             </div>
           </div>
 
-          <div className="space-y-3">
-            <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider font-mono">Security & Session</h3>
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <div className="flex items-center space-x-3">
-                <Shield className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-                <div>
-                  <p className="text-sm font-medium text-slate-900 dark:text-white">Authentication</p>
-                  <p className="text-xs text-slate-500">Local Session Mode (Server DB in Phase 2)</p>
-                </div>
-              </div>
-              <span className="px-2.5 py-1 rounded-full text-xs font-mono font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                Active
-              </span>
-            </div>
+          {/* Footer */}
+          <div className="flex justify-end space-x-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-medium hover:bg-slate-300 dark:hover:bg-slate-700 transition-all"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium shadow-md shadow-indigo-600/20 transition-all flex items-center space-x-1.5"
+            >
+              <Check className="h-4 w-4" />
+              <span>{saving ? 'Saving...' : 'Save Settings'}</span>
+            </button>
           </div>
-        </div>
-
-        {/* Footer */}
-        <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 flex justify-end">
-          <button
-            onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium shadow-md shadow-indigo-600/20 transition-all"
-          >
-            Done
-          </button>
-        </div>
+        </form>
       </div>
     </div>
   );

@@ -12,9 +12,10 @@ interface UserProfileMenuProps {
   theme: 'light' | 'dark' | 'system';
   setTheme: (theme: 'light' | 'dark' | 'system') => void;
   onOpenSettings: () => void;
+  onOpenAdmin?: () => void;
 }
 
-export function UserProfileMenu({ theme, setTheme, onOpenSettings }: UserProfileMenuProps) {
+export function UserProfileMenu({ theme, setTheme, onOpenSettings, onOpenAdmin }: UserProfileMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const { user, logout } = useAuth();
@@ -51,6 +52,19 @@ export function UserProfileMenu({ theme, setTheme, onOpenSettings }: UserProfile
             <span className="text-xs text-slate-600 dark:text-slate-400 font-medium">Theme</span>
             <ThemeToggle theme={theme} setTheme={setTheme} />
           </div>
+
+          {user?.role === 'admin' && onOpenAdmin && (
+            <button
+              onClick={() => {
+                setIsOpen(false);
+                onOpenAdmin();
+              }}
+              className="w-full flex items-center space-x-2 px-3 py-2 rounded-xl text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-all"
+            >
+              <Shield className="h-4 w-4" />
+              <span>Admin Dashboard</span>
+            </button>
+          )}
 
           <button
             onClick={() => {

@@ -32,6 +32,7 @@ export function initializeDatabase() {
         email TEXT NOT NULL UNIQUE,
         password_hash TEXT NOT NULL,
         role TEXT NOT NULL DEFAULT 'user',
+        status TEXT NOT NULL DEFAULT 'active',
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
       );
@@ -52,6 +53,7 @@ export function initializeDatabase() {
         ai_model TEXT NOT NULL DEFAULT 'gemini-3.8-flash',
         system_prompt TEXT,
         is_pinned INTEGER NOT NULL DEFAULT 0,
+        is_archived INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -62,6 +64,9 @@ export function initializeDatabase() {
         conversation_id INTEGER NOT NULL,
         role TEXT NOT NULL,
         content TEXT NOT NULL,
+        attachment_url TEXT,
+        attachment_name TEXT,
+        attachment_type TEXT,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
       );
@@ -71,6 +76,9 @@ export function initializeDatabase() {
         user_id INTEGER NOT NULL UNIQUE,
         theme TEXT NOT NULL DEFAULT 'dark',
         chatbot_name TEXT NOT NULL DEFAULT 'AetherChat',
+        default_provider TEXT NOT NULL DEFAULT 'Gemini',
+        default_model TEXT NOT NULL DEFAULT 'gemini-3.8-flash',
+        system_instructions TEXT,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -100,9 +108,20 @@ export function initializeDatabase() {
       CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id, updated_at);
       CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
 
-      -- Migration: update deprecated models to gemini-3.8-flash
-      UPDATE conversations SET ai_model = 'gemini-3.8-flash' WHERE ai_model LIKE '%2.5%' OR ai_model LIKE '%1.5%';
+      -- Safe column migrations if tables existed previously
+      -- (SQLite ignores ALTER TABLE ADD COLUMN if column already exists or we catch errors)
     `);
+
+    // Safe column additions for existing databases
+    try { sqlite.exec("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active';"); } catch {}
+    try { sqlite.exec("ALTER TABLE conversations ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0;"); } catch {}
+    try { sqlite.exec("ALTER TABLE messages ADD COLUMN attachment_url TEXT;"); } catch {}
+    try { sqlite.exec("ALTER TABLE messages ADD COLUMN attachment_name TEXT;"); } catch {}
+    try { sqlite.exec("ALTER TABLE messages ADD COLUMN attachment_type TEXT;"); } catch {}
+    try { sqlite.exec("ALTER TABLE user_preferences ADD COLUMN default_provider TEXT NOT NULL DEFAULT 'Gemini';"); } catch {}
+    try { sqlite.exec("ALTER TABLE user_preferences ADD COLUMN default_model TEXT NOT NULL DEFAULT 'gemini-3.8-flash';"); } catch {}
+    try { sqlite.exec("ALTER TABLE user_preferences ADD COLUMN system_instructions TEXT;"); } catch {}
+
     console.log(`✅ SQLite Database initialized successfully at ${dbPath}`);
   } catch (error) {
     console.error('❌ Failed to initialize SQLite database:', error);

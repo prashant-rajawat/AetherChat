@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { 
   Bot, 
   Plus, 
@@ -11,7 +11,12 @@ import {
   MessageSquare, 
   Trash2, 
   PanelLeftClose, 
-  PanelLeftOpen
+  PanelLeftOpen,
+  Pin,
+  Archive,
+  Edit2,
+  Check,
+  X
 } from 'lucide-react';
 import { Conversation } from '../types/index.js';
 import { UserProfileMenu } from './UserProfileMenu.js';
@@ -24,11 +29,15 @@ interface SidebarProps {
   onNewChat: () => void;
   onSelectSession: (id: number) => void;
   onDeleteSession: (id: number, e?: React.MouseEvent) => void;
+  onRenameSession: (id: number, newTitle: string) => void;
+  onPinSession: (id: number, isPinned: boolean) => void;
+  onArchiveSession: (id: number, isArchived: boolean) => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   theme: 'light' | 'dark' | 'system';
   setTheme: (theme: 'light' | 'dark' | 'system') => void;
   onOpenSettings: () => void;
+  onOpenAdmin: () => void;
 }
 
 export function Sidebar({
@@ -39,12 +48,19 @@ export function Sidebar({
   onNewChat,
   onSelectSession,
   onDeleteSession,
+  onRenameSession,
+  onPinSession,
+  onArchiveSession,
   searchQuery,
   setSearchQuery,
   theme,
   setTheme,
   onOpenSettings,
+  onOpenAdmin,
 }: SidebarProps) {
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+
   const filteredSessions = sessions.filter((s) =>
     s.title.toLowerCase().includes(searchQuery.toLowerCase())
   );
@@ -82,7 +98,7 @@ export function Sidebar({
           </div>
           <div>
             <h1 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">AetherChat</h1>
-            <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono font-medium">Gemini AI Powered</p>
+            <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono font-medium">Multi-Provider AI</p>
           </div>
         </div>
         <button
@@ -123,7 +139,7 @@ export function Sidebar({
       {/* Conversation List / Empty State */}
       <div className="flex-1 overflow-y-auto px-4 py-2 space-y-1">
         <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider font-mono">
-          Recent Chats
+          Conversations
         </div>
 
         {filteredSessions.length === 0 ? (
@@ -136,28 +152,96 @@ export function Sidebar({
         ) : (
           filteredSessions.map((session) => {
             const isActive = session.id === activeSessionId;
+            const isEditing = editingId === session.id;
+
             return (
               <div
                 key={session.id}
-                onClick={() => onSelectSession(session.id)}
+                onClick={() => {
+                  if (!isEditing) onSelectSession(session.id);
+                }}
                 className={`group flex items-center justify-between p-3 rounded-2xl cursor-pointer text-xs font-medium transition-all ${
                   isActive
                     ? 'bg-indigo-600/10 dark:bg-indigo-600/20 text-indigo-600 dark:text-indigo-300 border border-indigo-500/30'
                     : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-900'
                 }`}
               >
-                <div className="flex items-center space-x-3 truncate">
+                <div className="flex items-center space-x-3 truncate flex-1">
                   <MessageSquare className={`h-4 w-4 shrink-0 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'}`} />
-                  <span className="truncate">{session.title}</span>
+                  {isEditing ? (
+                    <div className="flex items-center space-x-1 flex-1" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="text"
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                        className="w-full px-2 py-1 bg-white dark:bg-slate-900 border border-indigo-500 rounded text-xs text-slate-900 dark:text-white focus:outline-none"
+                        autoFocus
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            if (editTitle.trim()) {
+                              onRenameSession(session.id, editTitle.trim());
+                            }
+                            setEditingId(null);
+                          } else if (e.key === 'Escape') {
+                            setEditingId(null);
+                          }
+                        }}
+                      />
+                      <button
+                        onClick={() => {
+                          if (editTitle.trim()) onRenameSession(session.id, editTitle.trim());
+                          setEditingId(null);
+                        }}
+                        className="p-1 text-emerald-500 hover:bg-emerald-500/10 rounded"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        onClick={() => setEditingId(null)}
+                        className="p-1 text-slate-400 hover:bg-slate-500/10 rounded"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="truncate">{session.title}</span>
+                  )}
                 </div>
-                <button
-                  onClick={(e) => onDeleteSession(session.id, e)}
-                  title="Delete chat"
-                  aria-label="Delete chat"
-                  className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-slate-300/50 dark:hover:bg-slate-800 transition-all"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+
+                {!isEditing && (
+                  <div className="opacity-0 group-hover:opacity-100 flex items-center space-x-1 transition-opacity">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onPinSession(session.id, !session.isPinned);
+                      }}
+                      title={session.isPinned ? 'Unpin chat' : 'Pin chat'}
+                      className={`p-1.5 rounded-lg hover:bg-slate-300/50 dark:hover:bg-slate-800 transition-all ${
+                        session.isPinned ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'
+                      }`}
+                    >
+                      <Pin className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingId(session.id);
+                        setEditTitle(session.title);
+                      }}
+                      title="Rename chat"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-500 hover:bg-slate-300/50 dark:hover:bg-slate-800 transition-all"
+                    >
+                      <Edit2 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      onClick={(e) => onDeleteSession(session.id, e)}
+                      title="Delete chat"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-slate-300/50 dark:hover:bg-slate-800 transition-all"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })
@@ -166,7 +250,7 @@ export function Sidebar({
 
       {/* Footer User Profile */}
       <div className="p-4 border-t border-slate-200 dark:border-slate-800">
-        <UserProfileMenu theme={theme} setTheme={setTheme} onOpenSettings={onOpenSettings} />
+        <UserProfileMenu theme={theme} setTheme={setTheme} onOpenSettings={onOpenSettings} onOpenAdmin={onOpenAdmin} />
       </div>
     </aside>
   );
