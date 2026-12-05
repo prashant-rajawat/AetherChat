@@ -3,16 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Router, Response } from 'express';
+import { Router, Response, NextFunction } from 'express';
 import { authenticateSession, AuthRequest } from '../middleware/auth.middleware.js';
 import { db } from '../db/index.js';
-import { users, conversations, messages, usageLogs } from '../db/schema.js';
-import { eq, count, sql, desc } from 'drizzle-orm';
+import { users, sessions, conversations, messages, usageLogs } from '../db/schema.js';
+import { eq, count, desc } from 'drizzle-orm';
 
 const router = Router();
 
-// Admin authorization middleware
-function requireAdmin(req: AuthRequest, res: Response, next: Function): void {
+function requireAdmin(req: AuthRequest, res: Response, next: NextFunction): void {
   if (!req.user || req.user.role !== 'admin') {
     res.status(403).json({ success: false, message: 'Forbidden: Admin access required' });
     return;
@@ -62,14 +61,34 @@ router.get('/users', authenticateSession, requireAdmin, async (_req: AuthRequest
 router.patch('/users/:id/status', authenticateSession, requireAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const targetUserId = Number(req.params.id);
-    const { status } = req.body;
+    if (!Number.isInteger(targetUserId) || targetUserId <= 0) {
+      res.status(400).json({ success: false, message: 'Invalid user ID' });
+      return;
+    }
 
+    if (targetUserId === req.user?.id) {
+      res.status(400).json({ success: false, message: 'Administrators cannot suspend their own account.' });
+      return;
+    }
+
+    const { status } = req.body;
     if (!['active', 'suspended'].includes(status)) {
       res.status(400).json({ success: false, message: 'Invalid status' });
       return;
     }
 
+    const existing = db.select({ id: users.id }).from(users).where(eq(users.id, targetUserId)).get();
+    if (!existing) {
+      res.status(404).json({ success: false, message: 'User not found' });
+      return;
+    }
+
     db.update(users).set({ status, updatedAt: new Date().toISOString() }).where(eq(users.id, targetUserId)).run();
+
+    // Immediately revoke active sessions when suspending a user
+    if (status === 'suspended') {
+      db.delete(sessions).where(eq(sessions.userId, targetUserId)).run();
+    }
 
     db.insert(usageLogs).values({
       userId: req.user?.id,

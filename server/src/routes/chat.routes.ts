@@ -12,6 +12,7 @@ import {
   clearMessages,
   getMessages,
   sendMessage,
+  regenerateMessage,
   stopGeneration,
   submitFeedback,
 } from '../controllers/chat.controller.js';
@@ -32,6 +33,7 @@ router.get('/providers', authenticateSession, (_req, res) => {
 });
 router.get('/conversations/:conversationId/messages', authenticateSession, getMessages);
 router.post('/send', authenticateSession, rateLimitChat, sendMessage);
+router.post('/regenerate', authenticateSession, rateLimitChat, regenerateMessage);
 router.post('/stop', authenticateSession, stopGeneration);
 router.post('/messages/:messageId/feedback', authenticateSession, submitFeedback);
 

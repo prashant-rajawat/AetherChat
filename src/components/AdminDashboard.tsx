@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { Shield, Users, MessageSquare, Database, Activity, X, UserX, UserCheck } from 'lucide-react';
+import { Shield, Users, MessageSquare, Database, Activity, X } from 'lucide-react';
 import { User } from '../types/index.js';
 
 interface AdminDashboardProps {
@@ -16,19 +16,29 @@ interface AdminDashboardProps {
 export function AdminDashboard({ isOpen, onClose, currentUser }: AdminDashboardProps) {
   const [stats, setStats] = useState<any>(null);
   const [usersList, setUsersList] = useState<any[]>([]);
+  const [providerStatus, setProviderStatus] = useState<any>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'stats' | 'users' | 'logs'>('stats');
 
   useEffect(() => {
     if (isOpen && currentUser?.role === 'admin') {
       setLoading(true);
+      setActionError(null);
       Promise.all([
         fetch('/api/admin/stats', { credentials: 'include' }).then((res) => res.json()),
         fetch('/api/admin/users', { credentials: 'include' }).then((res) => res.json()),
+        fetch('/api/chat/providers', { credentials: 'include' })
+          .then((res) => res.json())
+          .catch(() => null),
       ])
-        .then(([statsRes, usersRes]) => {
-          if (statsRes.success) setStats(statsRes.stats);
-          if (usersRes.success) setUsersList(usersRes.users);
+        .then(([statsRes, usersRes, providersRes]) => {
+          if (statsRes?.success) setStats(statsRes.stats);
+          if (usersRes?.success) setUsersList(usersRes.users);
+          if (providersRes?.success) setProviderStatus(providersRes.status);
+        })
+        .catch(() => {
+          setActionError('Failed to load admin telemetry.');
         })
         .finally(() => setLoading(false));
     }
@@ -37,156 +47,195 @@ export function AdminDashboard({ isOpen, onClose, currentUser }: AdminDashboardP
   if (!isOpen || currentUser?.role !== 'admin') return null;
 
   const toggleUserStatus = async (userId: number, currentStatus: string) => {
+    setActionError(null);
     const nextStatus = currentStatus === 'active' ? 'suspended' : 'active';
-    const res = await fetch(`/api/admin/users/${userId}/status`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: nextStatus }),
-      credentials: 'include',
-    });
-    const data = await res.json();
-    if (data.success) {
-      setUsersList((prev) =>
-        prev.map((u) => (u.id === userId ? { ...u, status: nextStatus } : u))
-      );
+    try {
+      const res = await fetch(`/api/admin/users/${userId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+        credentials: 'include',
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setUsersList((prev) =>
+          prev.map((u) => (u.id === userId ? { ...u, status: nextStatus } : u))
+        );
+      } else {
+        setActionError(data.message || 'Unable to update user status.');
+      }
+    } catch {
+      setActionError('Network error while updating user status.');
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs animate-fadeIn">
-      <div className="bg-white dark:bg-[#1E2022] border border-[#E5E5E8] dark:border-[#333538] rounded-2xl shadow-2xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden text-neutral-900 dark:text-[#F5F5F5]">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5E5E8] dark:border-[#26282B] bg-neutral-50 dark:bg-[#151618]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs animate-fadeIn">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Admin Oversight and System Analytics"
+        className="bg-[#FFFFFF] dark:bg-[#1E2023] border border-[#E2E2DB] dark:border-[#2A2D32] rounded-2xl shadow-xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden text-[#1C1D1F] dark:text-[#F2F2EF]"
+      >
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#E2E2DB] dark:border-[#2A2D32] bg-[#F7F7F4] dark:bg-[#161719]">
           <div className="flex items-center space-x-2.5">
-            <div className="h-8 w-8 rounded-lg bg-teal-500/10 border border-teal-500/30 text-[#20B2AA] flex items-center justify-center">
+            <div className="h-8 w-8 rounded-lg bg-[#0F766E]/10 dark:bg-[#2DD4BF]/12 border border-[#0F766E]/25 dark:border-[#2DD4BF]/25 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center">
               <Shield className="h-4 w-4" />
             </div>
             <div>
               <h2 className="text-sm font-semibold">Admin Oversight & System Analytics</h2>
-              <p className="text-[11px] text-neutral-500 dark:text-[#777777]">Production telemetry, user accounts, and failover status</p>
+              <p className="text-[11px] text-[#5C5E64] dark:text-[#A1A5AC]">
+                Workspace telemetry, user accounts, and provider configuration
+              </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             aria-label="Close admin dashboard"
-            className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-200 dark:hover:bg-[#202124] transition-colors"
+            className="p-1.5 rounded-lg text-[#84878E] hover:text-[#1C1D1F] dark:hover:text-[#F2F2EF] hover:bg-[#EFEFEA] dark:hover:bg-[#25282C] transition-colors cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Tab Controls (Clean Segmented Tabs) */}
-        <div className="flex border-b border-[#E5E5E8] dark:border-[#26282B] px-6 bg-neutral-100/50 dark:bg-[#191A1C] space-x-1">
+        <div className="flex border-b border-[#E2E2DB] dark:border-[#2A2D32] px-6 bg-[#EFEFEA]/50 dark:bg-[#121315] space-x-1">
           <button
+            type="button"
             onClick={() => setActiveTab('stats')}
-            className={`py-2.5 px-3.5 text-xs font-medium border-b-2 transition-colors ${
+            className={`py-2.5 px-3.5 text-xs font-medium border-b-2 transition-colors cursor-pointer ${
               activeTab === 'stats'
-                ? 'border-teal-500 text-teal-600 dark:text-[#20B2AA]'
-                : 'border-transparent text-neutral-500 dark:text-[#777777] hover:text-neutral-900 dark:hover:text-[#F5F5F5]'
+                ? 'border-[#0F766E] dark:border-[#2DD4BF] text-[#0F766E] dark:text-[#2DD4BF]'
+                : 'border-transparent text-[#5C5E64] dark:text-[#A1A5AC] hover:text-[#1C1D1F] dark:hover:text-[#F2F2EF]'
             }`}
           >
             System Metrics
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('users')}
-            className={`py-2.5 px-3.5 text-xs font-medium border-b-2 transition-colors ${
+            className={`py-2.5 px-3.5 text-xs font-medium border-b-2 transition-colors cursor-pointer ${
               activeTab === 'users'
-                ? 'border-teal-500 text-teal-600 dark:text-[#20B2AA]'
-                : 'border-transparent text-neutral-500 dark:text-[#777777] hover:text-neutral-900 dark:hover:text-[#F5F5F5]'
+                ? 'border-[#0F766E] dark:border-[#2DD4BF] text-[#0F766E] dark:text-[#2DD4BF]'
+                : 'border-transparent text-[#5C5E64] dark:text-[#A1A5AC] hover:text-[#1C1D1F] dark:hover:text-[#F2F2EF]'
             }`}
           >
             Users ({usersList.length})
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('logs')}
-            className={`py-2.5 px-3.5 text-xs font-medium border-b-2 transition-colors ${
+            className={`py-2.5 px-3.5 text-xs font-medium border-b-2 transition-colors cursor-pointer ${
               activeTab === 'logs'
-                ? 'border-teal-500 text-teal-600 dark:text-[#20B2AA]'
-                : 'border-transparent text-neutral-500 dark:text-[#777777] hover:text-neutral-900 dark:hover:text-[#F5F5F5]'
+                ? 'border-[#0F766E] dark:border-[#2DD4BF] text-[#0F766E] dark:text-[#2DD4BF]'
+                : 'border-transparent text-[#5C5E64] dark:text-[#A1A5AC] hover:text-[#1C1D1F] dark:hover:text-[#F2F2EF]'
             }`}
           >
             Audit Logs
           </button>
         </div>
 
-        {/* Content Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {actionError && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-medium"
+            >
+              {actionError}
+            </div>
+          )}
           {loading ? (
-            <div className="text-center py-12 text-neutral-500 dark:text-[#777777] font-mono text-xs animate-pulse">
+            <div className="text-center py-12 text-[#84878E] font-mono text-xs animate-pulse">
               Loading platform data...
             </div>
           ) : activeTab === 'stats' && stats ? (
             <div className="space-y-6">
-              {/* Stat Cards with Tabular Numerals */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                <div className="bg-neutral-50 dark:bg-[#151618] p-4 rounded-xl border border-neutral-200 dark:border-[#333538] space-y-1">
-                  <div className="flex items-center justify-between text-neutral-500 dark:text-[#A1A1A1]">
+                <div className="bg-[#F7F7F4] dark:bg-[#161719] p-4 rounded-xl border border-[#E2E2DB] dark:border-[#2A2D32] space-y-1">
+                  <div className="flex items-center justify-between text-[#5C5E64] dark:text-[#A1A5AC]">
                     <span className="text-xs font-medium">Registered Users</span>
-                    <Users className="h-4 w-4 text-[#20B2AA]" />
+                    <Users className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF]" />
                   </div>
-                  <p className="text-2xl font-semibold font-mono tabular-nums text-neutral-900 dark:text-[#F5F5F5]">
-                    {stats.users}
-                  </p>
-                  <p className="text-[11px] text-neutral-500 dark:text-[#777777]">Active accounts in SQLite</p>
+                  <p className="text-2xl font-semibold font-mono tabular-nums">{stats.users}</p>
+                  <p className="text-[11px] text-[#84878E]">Accounts in SQLite</p>
                 </div>
 
-                <div className="bg-neutral-50 dark:bg-[#151618] p-4 rounded-xl border border-neutral-200 dark:border-[#333538] space-y-1">
-                  <div className="flex items-center justify-between text-neutral-500 dark:text-[#A1A1A1]">
+                <div className="bg-[#F7F7F4] dark:bg-[#161719] p-4 rounded-xl border border-[#E2E2DB] dark:border-[#2A2D32] space-y-1">
+                  <div className="flex items-center justify-between text-[#5C5E64] dark:text-[#A1A5AC]">
                     <span className="text-xs font-medium">Conversations</span>
-                    <Database className="h-4 w-4 text-[#20B2AA]" />
+                    <Database className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF]" />
                   </div>
-                  <p className="text-2xl font-semibold font-mono tabular-nums text-neutral-900 dark:text-[#F5F5F5]">
-                    {stats.conversations}
-                  </p>
-                  <p className="text-[11px] text-neutral-500 dark:text-[#777777]">Total persisted threads</p>
+                  <p className="text-2xl font-semibold font-mono tabular-nums">{stats.conversations}</p>
+                  <p className="text-[11px] text-[#84878E]">Persisted threads</p>
                 </div>
 
-                <div className="bg-neutral-50 dark:bg-[#151618] p-4 rounded-xl border border-neutral-200 dark:border-[#333538] space-y-1">
-                  <div className="flex items-center justify-between text-neutral-500 dark:text-[#A1A1A1]">
+                <div className="bg-[#F7F7F4] dark:bg-[#161719] p-4 rounded-xl border border-[#E2E2DB] dark:border-[#2A2D32] space-y-1">
+                  <div className="flex items-center justify-between text-[#5C5E64] dark:text-[#A1A5AC]">
                     <span className="text-xs font-medium">Message Exchanges</span>
-                    <MessageSquare className="h-4 w-4 text-[#20B2AA]" />
+                    <MessageSquare className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF]" />
                   </div>
-                  <p className="text-2xl font-semibold font-mono tabular-nums text-neutral-900 dark:text-[#F5F5F5]">
-                    {stats.messages}
-                  </p>
-                  <p className="text-[11px] text-neutral-500 dark:text-[#777777]">Prompt & response interactions</p>
+                  <p className="text-2xl font-semibold font-mono tabular-nums">{stats.messages}</p>
+                  <p className="text-[11px] text-[#84878E]">Prompt & response turns</p>
                 </div>
               </div>
 
-              {/* Provider Engine Status Box */}
-              <div className="bg-neutral-50 dark:bg-[#151618] p-5 rounded-xl border border-neutral-200 dark:border-[#333538] space-y-3">
-                <h3 className="text-xs font-semibold text-neutral-900 dark:text-[#F5F5F5] flex items-center space-x-2">
-                  <Activity className="h-3.5 w-3.5 text-[#20B2AA]" />
+              <div className="bg-[#F7F7F4] dark:bg-[#161719] p-5 rounded-xl border border-[#E2E2DB] dark:border-[#2A2D32] space-y-3">
+                <h3 className="text-xs font-semibold flex items-center space-x-2">
+                  <Activity className="h-3.5 w-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
                   <span>Configured AI Provider Services</span>
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                  <div className="p-3 bg-white dark:bg-[#202124] rounded-lg border border-neutral-200 dark:border-[#333538] flex justify-between items-center">
-                    <div>
-                      <p className="font-medium text-neutral-900 dark:text-white">Gemini 3.8 Flash</p>
-                      <p className="text-[10px] text-neutral-500 dark:text-[#777777]">Primary Engine</p>
+                  <div className="p-3 bg-[#FFFFFF] dark:bg-[#1E2023] rounded-xl border border-[#E2E2DB] dark:border-[#2A2D32] flex justify-between items-center gap-2">
+                    <div className="min-w-0">
+                      <p className="font-medium truncate">
+                        {providerStatus?.geminiModel || 'gemini-3.8-flash'}
+                      </p>
+                      <p className="text-[11px] text-[#84878E]">Primary Engine (Gemini)</p>
                     </div>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-teal-500/10 text-teal-600 dark:text-[#20B2AA] border border-teal-500/20">
-                      Active
+                    <span
+                      className={`text-[11px] font-mono shrink-0 ${
+                        providerStatus?.geminiConfigured
+                          ? 'text-[#0F766E] dark:text-[#2DD4BF]'
+                          : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      {providerStatus ? (providerStatus.geminiConfigured ? 'Configured' : 'Not set') : 'Unknown'}
                     </span>
                   </div>
 
-                  <div className="p-3 bg-white dark:bg-[#202124] rounded-lg border border-neutral-200 dark:border-[#333538] flex justify-between items-center">
-                    <div>
-                      <p className="font-medium text-neutral-900 dark:text-white">Groq GPT-OSS 120B</p>
-                      <p className="text-[10px] text-neutral-500 dark:text-[#777777]">Fallback 1</p>
+                  <div className="p-3 bg-[#FFFFFF] dark:bg-[#1E2023] rounded-xl border border-[#E2E2DB] dark:border-[#2A2D32] flex justify-between items-center gap-2">
+                    <div className="min-w-0">
+                      <p className="font-medium truncate">
+                        {providerStatus?.groqModel || 'openai/gpt-oss-120b'}
+                      </p>
+                      <p className="text-[11px] text-[#84878E]">Fallback 1 (Groq)</p>
                     </div>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-teal-500/10 text-teal-600 dark:text-[#20B2AA] border border-teal-500/20">
-                      Active
+                    <span
+                      className={`text-[11px] font-mono shrink-0 ${
+                        providerStatus?.groqConfigured
+                          ? 'text-[#0F766E] dark:text-[#2DD4BF]'
+                          : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      {providerStatus ? (providerStatus.groqConfigured ? 'Configured' : 'Not set') : 'Unknown'}
                     </span>
                   </div>
 
-                  <div className="p-3 bg-white dark:bg-[#202124] rounded-lg border border-neutral-200 dark:border-[#333538] flex justify-between items-center">
-                    <div>
-                      <p className="font-medium text-neutral-900 dark:text-white">NVIDIA Nemotron 30B</p>
-                      <p className="text-[10px] text-neutral-500 dark:text-[#777777]">Fallback 2</p>
+                  <div className="p-3 bg-[#FFFFFF] dark:bg-[#1E2023] rounded-xl border border-[#E2E2DB] dark:border-[#2A2D32] flex justify-between items-center gap-2">
+                    <div className="min-w-0">
+                      <p className="font-medium truncate">
+                        {providerStatus?.nvidiaModel || 'nvidia/nemotron-3.5-lightning-30b-a3b'}
+                      </p>
+                      <p className="text-[11px] text-[#84878E]">Fallback 2 (NVIDIA NIM)</p>
                     </div>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-teal-500/10 text-teal-600 dark:text-[#20B2AA] border border-teal-500/20">
-                      Active
+                    <span
+                      className={`text-[11px] font-mono shrink-0 ${
+                        providerStatus?.nvidiaConfigured
+                          ? 'text-[#0F766E] dark:text-[#2DD4BF]'
+                          : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      {providerStatus ? (providerStatus.nvidiaConfigured ? 'Configured' : 'Not set') : 'Unknown'}
                     </span>
                   </div>
                 </div>
@@ -195,7 +244,7 @@ export function AdminDashboard({ isOpen, onClose, currentUser }: AdminDashboardP
           ) : activeTab === 'users' ? (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-neutral-200 dark:border-[#333538] text-neutral-500 dark:text-[#777777] font-mono text-[11px]">
+                <thead className="border-b border-[#E2E2DB] dark:border-[#2A2D32] text-[#84878E] font-mono text-[11px]">
                   <tr>
                     <th className="pb-2.5 px-3">Name</th>
                     <th className="pb-2.5 px-3">Email</th>
@@ -204,26 +253,16 @@ export function AdminDashboard({ isOpen, onClose, currentUser }: AdminDashboardP
                     <th className="pb-2.5 px-3 text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-neutral-200 dark:divide-[#26282B]">
+                <tbody className="divide-y divide-[#E2E2DB] dark:divide-[#2A2D32]">
                   {usersList.map((u) => (
-                    <tr key={u.id} className="hover:bg-neutral-50 dark:hover:bg-[#151618]">
-                      <td className="py-2.5 px-3 font-medium text-neutral-900 dark:text-[#F5F5F5]">{u.name}</td>
-                      <td className="py-2.5 px-3 text-neutral-500 dark:text-[#A1A1A1] font-mono">{u.email}</td>
-                      <td className="py-2.5 px-3">
-                        <span className={`text-[10px] font-mono uppercase px-1.5 py-0.5 rounded ${
-                          u.role === 'admin'
-                            ? 'bg-teal-500/10 text-teal-600 dark:text-[#20B2AA] border border-teal-500/20'
-                            : 'bg-neutral-100 dark:bg-[#242629] text-neutral-600 dark:text-[#A1A1A1]'
-                        }`}>
-                          {u.role}
-                        </span>
+                    <tr key={u.id} className="hover:bg-[#F7F7F4] dark:hover:bg-[#161719]">
+                      <td className="py-2.5 px-3 font-medium">{u.name}</td>
+                      <td className="py-2.5 px-3 text-[#5C5E64] dark:text-[#A1A5AC] font-mono">{u.email}</td>
+                      <td className="py-2.5 px-3 font-mono text-[11px] uppercase text-[#5C5E64] dark:text-[#A1A5AC]">
+                        {u.role}
                       </td>
-                      <td className="py-2.5 px-3">
-                        <span className={`text-[10px] font-mono uppercase px-1.5 py-0.5 rounded ${
-                          u.status === 'suspended'
-                            ? 'bg-rose-500/10 text-rose-500'
-                            : 'bg-emerald-500/10 text-emerald-500'
-                        }`}>
+                      <td className="py-2.5 px-3 font-mono text-[11px] uppercase">
+                        <span className={u.status === 'suspended' ? 'text-rose-500' : 'text-[#0F766E] dark:text-[#2DD4BF]'}>
                           {u.status}
                         </span>
                       </td>
@@ -232,10 +271,10 @@ export function AdminDashboard({ isOpen, onClose, currentUser }: AdminDashboardP
                           <button
                             type="button"
                             onClick={() => toggleUserStatus(u.id, u.status)}
-                            className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                               u.status === 'suspended'
-                                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                                : 'bg-neutral-200 dark:bg-[#242629] hover:bg-rose-600 hover:text-white text-neutral-700 dark:text-[#A1A1A1]'
+                                ? 'bg-[#0F766E] hover:bg-[#0D645D] text-white'
+                                : 'bg-[#EFEFEA] dark:bg-[#25282C] hover:bg-rose-600 hover:text-white text-[#5C5E64] dark:text-[#A1A5AC]'
                             }`}
                           >
                             {u.status === 'suspended' ? 'Reactivate' : 'Suspend'}
@@ -252,13 +291,17 @@ export function AdminDashboard({ isOpen, onClose, currentUser }: AdminDashboardP
               {stats.recentLogs.map((log: any) => (
                 <div
                   key={log.id}
-                  className="p-3 bg-neutral-50 dark:bg-[#151618] rounded-xl border border-neutral-200 dark:border-[#333538] flex justify-between items-center"
+                  className="p-3 bg-[#F7F7F4] dark:bg-[#161719] rounded-xl border border-[#E2E2DB] dark:border-[#2A2D32] flex justify-between items-center"
                 >
                   <div className="space-y-0.5 min-w-0 pr-2">
-                    <span className="text-teal-600 dark:text-[#20B2AA] font-semibold text-[11px]">{log.eventType}</span>
-                    <p className="text-[11px] text-neutral-500 dark:text-[#777777] truncate">{log.metadata || 'Event registered'}</p>
+                    <span className="text-[#0F766E] dark:text-[#2DD4BF] font-semibold text-[11px]">
+                      {log.eventType}
+                    </span>
+                    <p className="text-[11px] text-[#5C5E64] dark:text-[#A1A5AC] truncate">
+                      {log.metadata || 'Event registered'}
+                    </p>
                   </div>
-                  <span className="text-[10px] text-neutral-400 dark:text-[#777777] tabular-nums shrink-0">
+                  <span className="text-[10px] text-[#84878E] tabular-nums shrink-0">
                     {new Date(log.createdAt).toLocaleTimeString()}
                   </span>
                 </div>

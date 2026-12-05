@@ -13,7 +13,7 @@ export async function fetchConversationsApi(search?: string, sort?: string): Pro
     const res = await fetch(`/api/chat?${params.toString()}`, { credentials: 'include' });
     if (!res.ok) return [];
     const data = await res.json();
-    return data.success ? data.conversations : [];
+    return data.success && Array.isArray(data.conversations) ? data.conversations : [];
   } catch (error) {
     console.error('Error fetching conversations:', error);
     return [];
@@ -31,6 +31,9 @@ export async function createConversationApi(title?: string, aiModel?: string): P
       body: JSON.stringify({ title: cleanTitle, aiModel: cleanAiModel }),
       credentials: 'include',
     });
+    if (!res.ok) {
+      return null;
+    }
     const data = await res.json();
     return data.success ? data.conversation : null;
   } catch (error) {
@@ -39,10 +42,13 @@ export async function createConversationApi(title?: string, aiModel?: string): P
   }
 }
 
-export async function updateConversationApi(id: number, updates: { title?: string; isPinned?: boolean; isArchived?: boolean; aiModel?: string }): Promise<Conversation | null> {
+export async function updateConversationApi(
+  id: number,
+  updates: { title?: string; isPinned?: boolean; isArchived?: boolean; aiModel?: string }
+): Promise<Conversation | null> {
   try {
-    const safeUpdates: any = {};
-    if (typeof updates?.title === 'string') safeUpdates.title = updates.title.trim();
+    const safeUpdates: Record<string, unknown> = {};
+    if (typeof updates?.title === 'string' && updates.title.trim()) safeUpdates.title = updates.title.trim();
     if (typeof updates?.isPinned === 'boolean') safeUpdates.isPinned = updates.isPinned;
     if (typeof updates?.isArchived === 'boolean') safeUpdates.isArchived = updates.isArchived;
     if (typeof updates?.aiModel === 'string' && updates.aiModel.trim()) safeUpdates.aiModel = updates.aiModel.trim();
@@ -53,6 +59,7 @@ export async function updateConversationApi(id: number, updates: { title?: strin
       body: JSON.stringify(safeUpdates),
       credentials: 'include',
     });
+    if (!res.ok) return null;
     const data = await res.json();
     return data.success ? data.conversation : null;
   } catch (error) {
@@ -67,9 +74,10 @@ export async function deleteConversationApi(id: number): Promise<boolean> {
       method: 'DELETE',
       credentials: 'include',
     });
+    if (!res.ok) return false;
     const data = await res.json();
-    return data.success;
-  } catch (error) {
+    return Boolean(data.success);
+  } catch {
     return false;
   }
 }
@@ -80,9 +88,10 @@ export async function clearMessagesApi(id: number): Promise<boolean> {
       method: 'DELETE',
       credentials: 'include',
     });
+    if (!res.ok) return false;
     const data = await res.json();
-    return data.success;
-  } catch (error) {
+    return Boolean(data.success);
+  } catch {
     return false;
   }
 }
@@ -92,7 +101,7 @@ export async function fetchMessagesApi(conversationId: number): Promise<Message[
     const res = await fetch(`/api/chat/conversations/${conversationId}/messages`, { credentials: 'include' });
     if (!res.ok) return [];
     const data = await res.json();
-    return data.success ? data.messages : [];
+    return data.success && Array.isArray(data.messages) ? data.messages : [];
   } catch (error) {
     console.error('Error fetching messages:', error);
     return [];
@@ -101,6 +110,7 @@ export async function fetchMessagesApi(conversationId: number): Promise<Message[
 
 export async function submitFeedbackApi(messageId: number, rating: number, comment?: string): Promise<boolean> {
   try {
+    if (!messageId || messageId <= 0) return false;
     const safeRating = Number(rating) || 0;
     const safeComment = typeof comment === 'string' ? comment.trim() : undefined;
     const res = await fetch(`/api/chat/messages/${messageId}/feedback`, {
@@ -109,9 +119,10 @@ export async function submitFeedbackApi(messageId: number, rating: number, comme
       body: JSON.stringify({ rating: safeRating, comment: safeComment }),
       credentials: 'include',
     });
+    if (!res.ok) return false;
     const data = await res.json();
-    return data.success;
-  } catch (error) {
+    return Boolean(data.success);
+  } catch {
     return false;
   }
 }
@@ -122,7 +133,7 @@ export async function fetchProviderStatusApi(): Promise<any> {
     if (!res.ok) return null;
     const data = await res.json();
     return data.success ? data.status : null;
-  } catch (error) {
+  } catch {
     return null;
   }
 }
@@ -130,6 +141,7 @@ export async function fetchProviderStatusApi(): Promise<any> {
 export async function stopGenerationApi(conversationId: number): Promise<void> {
   try {
     const safeId = typeof conversationId === 'number' && Number.isFinite(conversationId) ? conversationId : 0;
+    if (!safeId) return;
     await fetch('/api/chat/stop', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -141,99 +153,301 @@ export async function stopGenerationApi(conversationId: number): Promise<void> {
   }
 }
 
-export async function sendChatMessageStream(
-  conversationId: number | null,
-  content: string,
-  aiModel: string,
-  onStart: (convId: number) => void,
-  onChunk: (text: string) => void,
-  onComplete: (fullContent: string, provider?: string, model?: string) => void,
-  onError: (errMsg: string) => void
-): Promise<() => void> {
+export interface StreamStatusPayload {
+  state: 'connecting' | 'switching' | 'generating' | 'fallback';
+  provider: string;
+  model: string;
+  requestedModel?: string;
+  isFallback?: boolean;
+  reason?: string;
+}
+
+export interface StreamCallbacks {
+  onStart: (convId: number, title?: string) => void;
+  onChunk: (text: string, provider?: string, model?: string, isFallback?: boolean) => void;
+  onComplete: (
+    fullContent: string,
+    provider?: string,
+    model?: string,
+    messageId?: number,
+    stopped?: boolean,
+    title?: string,
+    isFallback?: boolean
+  ) => void;
+  onError: (errMsg: string, partialContent?: string, provider?: string, model?: string) => void;
+  onStatus?: (status: StreamStatusPayload) => void;
+}
+
+function executeSseStream(
+  endpoint: string,
+  payload: Record<string, unknown>,
+  initialConvId: number | null,
+  callbacks: StreamCallbacks
+): () => void {
+  const controller = new AbortController();
   let isAborted = false;
+  let activeConvId = initialConvId || 0;
 
   const abort = () => {
+    if (isAborted) return;
     isAborted = true;
-    if (conversationId) {
-      stopGenerationApi(conversationId);
+    controller.abort();
+    if (activeConvId) {
+      stopGenerationApi(activeConvId);
     }
   };
 
-  try {
-    const safeConvId = typeof conversationId === 'number' && Number.isFinite(conversationId) ? conversationId : null;
-    const safeContent = typeof content === 'string' ? content : '';
-    const safeModel = typeof aiModel === 'string' && aiModel.trim() ? aiModel.trim() : 'gemini-3.8-flash';
-
-    const res = await fetch('/api/chat/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ conversationId: safeConvId, content: safeContent, aiModel: safeModel }),
-      credentials: 'include',
-    });
-
-    if (!res.ok) {
-      const errData = await res.json();
-      onError(errData.message || 'Failed to send message');
-      return abort;
-    }
-
-    const reader = res.body?.getReader();
-    if (!reader) {
-      onError('Response body missing reader');
-      return abort;
-    }
-
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let currentConvId = conversationId || 0;
+  (async () => {
+    let terminalHandled = false;
     let accumulatedText = '';
     let lastProvider = '';
     let lastModel = '';
+    let lastTitle: string | undefined;
+    let lastIsFallback = false;
 
-    while (!isAborted) {
-      const { value, done } = await reader.read();
-      if (done) break;
+    const processEventBlock = (block: string) => {
+      if (!block.trim()) return;
+      let eventName = 'message';
+      const dataLines: string[] = [];
 
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n\n');
-      buffer = lines.pop() || '';
-
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        let eventName = 'message';
-        let eventData = '';
-
-        for (const part of line.split('\n')) {
-          if (part.startsWith('event:')) {
-            eventName = part.slice(6).trim();
-          } else if (part.startsWith('data:')) {
-            eventData = part.slice(5).trim();
-          }
+      for (const rawPart of block.split(/\r?\n/)) {
+        if (rawPart.startsWith('event:')) {
+          eventName = rawPart.slice(6).trim();
+        } else if (rawPart.startsWith('data:')) {
+          dataLines.push(rawPart.slice(5).trim());
         }
+      }
 
-        if (!eventData) continue;
-        const parsed = JSON.parse(eventData);
+      const eventData = dataLines.join('\n');
+      if (!eventData) return;
 
-        if (eventName === 'start') {
-          currentConvId = parsed.conversationId;
-          onStart(currentConvId);
-        } else if (eventName === 'chunk') {
-          accumulatedText += parsed.text;
-          if (parsed.provider) lastProvider = parsed.provider;
-          if (parsed.model) lastModel = parsed.model;
-          onChunk(parsed.text);
-        } else if (eventName === 'complete') {
-          onComplete(parsed.content || accumulatedText, parsed.provider || lastProvider, parsed.model || lastModel);
-        } else if (eventName === 'error') {
-          onError(parsed.message || 'Streaming error');
+      let parsed: any;
+      try {
+        parsed = JSON.parse(eventData);
+      } catch {
+        return;
+      }
+
+      if (eventName === 'start') {
+        if (parsed.conversationId) {
+          activeConvId = parsed.conversationId;
+        }
+        if (parsed.title) {
+          lastTitle = parsed.title;
+        }
+        callbacks.onStart(activeConvId, parsed.title);
+      } else if (eventName === 'status') {
+        if (parsed.provider) lastProvider = parsed.provider;
+        if (parsed.model) lastModel = parsed.model;
+        if (typeof parsed.isFallback === 'boolean') lastIsFallback = parsed.isFallback;
+        callbacks.onStatus?.({
+          state: parsed.state,
+          provider: parsed.provider || lastProvider,
+          model: parsed.model || lastModel,
+          requestedModel: parsed.requestedModel,
+          isFallback: Boolean(parsed.isFallback),
+          reason: parsed.reason,
+        });
+      } else if (eventName === 'chunk') {
+        const text = typeof parsed.text === 'string' ? parsed.text : '';
+        accumulatedText += text;
+        if (parsed.provider) lastProvider = parsed.provider;
+        if (parsed.model) lastModel = parsed.model;
+        if (typeof parsed.isFallback === 'boolean') lastIsFallback = parsed.isFallback;
+        if (text) {
+          callbacks.onChunk(text, lastProvider, lastModel, lastIsFallback);
+        }
+      } else if (eventName === 'complete') {
+        terminalHandled = true;
+        const finalContent = typeof parsed.content === 'string' ? parsed.content : accumulatedText;
+        const wasStopped = Boolean(parsed.stopped);
+        const finalIsFallback =
+          typeof parsed.isFallback === 'boolean' ? parsed.isFallback : lastIsFallback;
+        if (!wasStopped && !finalContent.trim()) {
+          callbacks.onError(
+            'Received an empty response from the AI provider. Please try again.',
+            undefined,
+            parsed.provider || lastProvider || undefined,
+            parsed.model || lastModel || undefined
+          );
+          return;
+        }
+        callbacks.onComplete(
+          finalContent,
+          parsed.provider || lastProvider,
+          parsed.model || lastModel,
+          parsed.messageId,
+          wasStopped,
+          parsed.title || lastTitle,
+          finalIsFallback
+        );
+      } else if (eventName === 'error') {
+        terminalHandled = true;
+        callbacks.onError(
+          parsed.message || 'Streaming error',
+          parsed.partialContent || accumulatedText || undefined,
+          parsed.provider || lastProvider || undefined,
+          parsed.model || lastModel || undefined
+        );
+      }
+    };
+
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        credentials: 'include',
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        let message = 'Failed to send message';
+        try {
+          const errData = await res.json();
+          message = errData.message || message;
+        } catch {
+          // ignore parse error
+        }
+        terminalHandled = true;
+        callbacks.onError(message);
+        return;
+      }
+
+      const reader = res.body?.getReader();
+      if (!reader) {
+        terminalHandled = true;
+        callbacks.onError('Response body missing reader');
+        return;
+      }
+
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (!isAborted) {
+        const { value, done } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const blocks = buffer.split(/\r?\n\r?\n/);
+        buffer = blocks.pop() || '';
+
+        for (const block of blocks) {
+          processEventBlock(block);
+        }
+      }
+
+      // Flush any remaining buffered SSE block after stream finishes
+      if (!isAborted && buffer.trim()) {
+        processEventBlock(buffer);
+        buffer = '';
+      }
+
+      if (!terminalHandled) {
+        terminalHandled = true;
+        if (isAborted) {
+          callbacks.onComplete(
+            accumulatedText,
+            lastProvider,
+            lastModel,
+            undefined,
+            true,
+            lastTitle,
+            lastIsFallback
+          );
+        } else if (accumulatedText) {
+          callbacks.onComplete(
+            accumulatedText,
+            lastProvider,
+            lastModel,
+            undefined,
+            false,
+            lastTitle,
+            lastIsFallback
+          );
+        } else {
+          callbacks.onError('Stream ended unexpectedly without a response.');
+        }
+      }
+    } catch (error: any) {
+      if (!terminalHandled) {
+        terminalHandled = true;
+        if (isAborted || error?.name === 'AbortError') {
+          callbacks.onComplete(
+            accumulatedText,
+            lastProvider,
+            lastModel,
+            undefined,
+            true,
+            lastTitle,
+            lastIsFallback
+          );
+        } else {
+          callbacks.onError(error?.message || 'Network error during chat', accumulatedText || undefined);
         }
       }
     }
-  } catch (error: any) {
-    if (!isAborted) {
-      onError(error.message || 'Network error during chat');
-    }
-  }
+  })();
 
   return abort;
+}
+
+export function sendChatMessageStream(
+  conversationId: number | null,
+  content: string,
+  aiModel: string,
+  onStart: (convId: number, title?: string) => void,
+  onChunk: (text: string, provider?: string, model?: string, isFallback?: boolean) => void,
+  onComplete: (
+    fullContent: string,
+    provider?: string,
+    model?: string,
+    messageId?: number,
+    stopped?: boolean,
+    title?: string,
+    isFallback?: boolean
+  ) => void,
+  onError: (errMsg: string, partialContent?: string, provider?: string, model?: string) => void,
+  mode: 'search' | 'research' = 'search',
+  onStatus?: (status: StreamStatusPayload) => void
+): () => void {
+  const safeConvId = typeof conversationId === 'number' && Number.isFinite(conversationId) ? conversationId : null;
+  const safeContent = typeof content === 'string' ? content : '';
+  const safeModel = typeof aiModel === 'string' && aiModel.trim() ? aiModel.trim() : 'gemini-3.8-flash';
+
+  return executeSseStream(
+    '/api/chat/send',
+    { conversationId: safeConvId, content: safeContent, aiModel: safeModel, mode },
+    safeConvId,
+    { onStart, onChunk, onComplete, onError, onStatus }
+  );
+}
+
+export function regenerateChatMessageStream(
+  conversationId: number,
+  aiModel: string,
+  targetMessageId: number | undefined,
+  onStart: (convId: number, title?: string) => void,
+  onChunk: (text: string, provider?: string, model?: string, isFallback?: boolean) => void,
+  onComplete: (
+    fullContent: string,
+    provider?: string,
+    model?: string,
+    messageId?: number,
+    stopped?: boolean,
+    title?: string,
+    isFallback?: boolean
+  ) => void,
+  onError: (errMsg: string, partialContent?: string, provider?: string, model?: string) => void,
+  mode: 'search' | 'research' = 'search',
+  onStatus?: (status: StreamStatusPayload) => void
+): () => void {
+  const safeModel = typeof aiModel === 'string' && aiModel.trim() ? aiModel.trim() : 'gemini-3.8-flash';
+
+  return executeSseStream(
+    '/api/chat/regenerate',
+    { conversationId, aiModel: safeModel, targetMessageId, mode },
+    conversationId,
+    { onStart, onChunk, onComplete, onError, onStatus }
+  );
 }

@@ -11,6 +11,24 @@ export interface User {
   avatarUrl?: string;
 }
 
+export type GenerationStatus = 'idle' | 'sending' | 'streaming' | 'completed' | 'error' | 'stopped';
+
+export type ProviderIndicatorState =
+  | 'ready'
+  | 'connecting'
+  | 'generating'
+  | 'switching'
+  | 'fallback'
+  | 'error';
+
+export interface ProviderStatusInfo {
+  state: ProviderIndicatorState;
+  requestedModel: string;
+  activeProvider?: string;
+  activeModel?: string;
+  reason?: string;
+}
+
 export interface Message {
   id: number;
   conversationId: number;
@@ -19,6 +37,7 @@ export interface Message {
   createdAt: string;
   provider?: string;
   model?: string;
+  feedbackRating?: number | null;
 }
 
 export interface Conversation {

@@ -7,18 +7,16 @@ import React from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext.js';
 import { AppLayout } from './components/AppLayout.js';
 import { AuthPage } from './components/AuthPage.js';
-import { Sparkles } from 'lucide-react';
+import { BrandLogo } from './components/BrandLogo.js';
 
 function MainRouter() {
   const { user, loading } = useAuth();
 
   if (loading) {
     return (
-      <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#191A1C] text-[#F5F5F5] space-y-3 font-sans">
-        <div className="h-10 w-10 rounded-xl bg-teal-500/10 border border-teal-500/30 text-[#20B2AA] flex items-center justify-center animate-pulse">
-          <Sparkles className="h-5 w-5" />
-        </div>
-        <p className="text-xs font-mono text-[#777777]">Initializing AetherChat Workspace...</p>
+      <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#F7F7F4] dark:bg-[#161719] text-[#1C1D1F] dark:text-[#F2F2EF] space-y-3 font-sans">
+        <BrandLogo size="lg" showWordmark={false} />
+        <p className="text-xs text-[#5C5E64] dark:text-[#A1A5AC]">Loading workspace...</p>
       </div>
     );
   }

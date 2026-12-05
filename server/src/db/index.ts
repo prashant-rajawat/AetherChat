@@ -64,6 +64,8 @@ export function initializeDatabase() {
         conversation_id INTEGER NOT NULL,
         role TEXT NOT NULL,
         content TEXT NOT NULL,
+        provider TEXT,
+        model TEXT,
         attachment_url TEXT,
         attachment_name TEXT,
         attachment_type TEXT,
@@ -74,7 +76,7 @@ export function initializeDatabase() {
       CREATE TABLE IF NOT EXISTS user_preferences (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL UNIQUE,
-        theme TEXT NOT NULL DEFAULT 'dark',
+        theme TEXT NOT NULL DEFAULT 'light',
         chatbot_name TEXT NOT NULL DEFAULT 'AetherChat',
         default_provider TEXT NOT NULL DEFAULT 'Gemini',
         default_model TEXT NOT NULL DEFAULT 'gemini-3.8-flash',
@@ -115,6 +117,8 @@ export function initializeDatabase() {
     // Safe column additions for existing databases
     try { sqlite.exec("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active';"); } catch {}
     try { sqlite.exec("ALTER TABLE conversations ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0;"); } catch {}
+    try { sqlite.exec("ALTER TABLE messages ADD COLUMN provider TEXT;"); } catch {}
+    try { sqlite.exec("ALTER TABLE messages ADD COLUMN model TEXT;"); } catch {}
     try { sqlite.exec("ALTER TABLE messages ADD COLUMN attachment_url TEXT;"); } catch {}
     try { sqlite.exec("ALTER TABLE messages ADD COLUMN attachment_name TEXT;"); } catch {}
     try { sqlite.exec("ALTER TABLE messages ADD COLUMN attachment_type TEXT;"); } catch {}

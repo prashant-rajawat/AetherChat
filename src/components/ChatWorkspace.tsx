@@ -3,13 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
-import { PanelLeftOpen, Menu, Sparkles, Activity } from 'lucide-react';
-import { Conversation, Message } from '../types/index.js';
+import React, { useState, useEffect, useRef } from 'react';
+import { PanelLeftOpen, Menu, Copy, Check, AlertCircle, X, ChevronDown } from 'lucide-react';
+import { Conversation, Message, ProviderStatusInfo } from '../types/index.js';
 import { WelcomeScreen } from './WelcomeScreen.js';
 import { MessageList } from './MessageList.js';
 import { MessageComposer } from './MessageComposer.js';
+import { getModelDisplayInfo } from './ModelSelector.js';
+import { BrandMark } from './BrandLogo.js';
 import { fetchProviderStatusApi } from '../services/chatService.js';
+import { copyToClipboard, formatConversationForCopy } from '../utils/clipboard.js';
 
 interface ChatWorkspaceProps {
   session: Conversation | null;
@@ -19,10 +22,15 @@ interface ChatWorkspaceProps {
   onOpenMobileNav: () => void;
   composerText: string;
   setComposerText: (text: string) => void;
-  onSendMessage: (text: string) => void;
+  onSendMessage: (text: string, mode?: 'search' | 'research') => void;
+  onRegenerate?: (messageId?: number) => void;
+  onRetry?: () => void;
   onStopGeneration: () => void;
   isGenerating: boolean;
+  providerStatusInfo?: ProviderStatusInfo;
   errorMsg: string | null;
+  onClearError?: () => void;
+  actionNotice?: string | null;
   selectedModel: string;
   onSelectModel: (model: string) => void;
 }
@@ -36,80 +44,278 @@ export function ChatWorkspace({
   composerText,
   setComposerText,
   onSendMessage,
+  onRegenerate,
+  onRetry,
   onStopGeneration,
   isGenerating,
+  providerStatusInfo,
   errorMsg,
+  onClearError,
+  actionNotice,
   selectedModel,
   onSelectModel,
 }: ChatWorkspaceProps) {
-  const [providerStatus, setProviderStatus] = useState<any>(null);
+  const [providerConfig, setProviderConfig] = useState<any>(null);
+  const [copyConvStatus, setCopyConvStatus] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [showStatusDetails, setShowStatusDetails] = useState(false);
+  const statusContainerRef = useRef<HTMLDivElement>(null);
+
   const hasMessages = messages.length > 0;
   const sessionTitle = session?.title || 'New Thread';
   const sessionModel = session?.aiModel || selectedModel || 'gemini-3.8-flash';
+  const selectedDisplay = getModelDisplayInfo(sessionModel);
 
   useEffect(() => {
     fetchProviderStatusApi().then((status) => {
-      if (status) setProviderStatus(status);
+      if (status) setProviderConfig(status);
     });
   }, []);
 
+  useEffect(() => {
+    if (!showStatusDetails) return;
+    const handleOutside = (event: MouseEvent) => {
+      if (statusContainerRef.current && !statusContainerRef.current.contains(event.target as Node)) {
+        setShowStatusDetails(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowStatusDetails(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [showStatusDetails]);
+
+  const resolvedIndicator: ProviderStatusInfo = providerStatusInfo || {
+    state: errorMsg ? 'error' : isGenerating ? 'generating' : 'ready',
+    requestedModel: sessionModel,
+    activeProvider: selectedDisplay.provider,
+    activeModel: sessionModel,
+  };
+
+  const activeModelId = resolvedIndicator.activeModel || sessionModel;
+  const activeDisplay = getModelDisplayInfo(activeModelId);
+  const activeProviderLabel = resolvedIndicator.activeProvider || activeDisplay.provider;
+  const unconfigured =
+    providerConfig &&
+    !providerConfig.geminiConfigured &&
+    !providerConfig.groqConfigured &&
+    !providerConfig.nvidiaConfigured;
+
+  const getStatusPresentation = (): {
+    dotClass: string;
+    label: string;
+    fullTitle: string;
+  } => {
+    switch (resolvedIndicator.state) {
+      case 'connecting':
+        return {
+          dotClass: 'bg-[#0F766E] dark:bg-[#2DD4BF] animate-pulse',
+          label: 'Connecting',
+          fullTitle: `Connecting · ${activeProviderLabel} · ${activeDisplay.name}`,
+        };
+      case 'switching':
+        return {
+          dotClass: 'bg-amber-500 animate-pulse',
+          label: `Switching to ${activeProviderLabel}`,
+          fullTitle: `Switching Provider · ${activeProviderLabel} · ${activeModelId}`,
+        };
+      case 'generating':
+        return {
+          dotClass: 'bg-[#0F766E] dark:bg-[#2DD4BF] animate-pulse',
+          label: 'Generating',
+          fullTitle: `Generating · ${activeProviderLabel} · ${activeDisplay.name}`,
+        };
+      case 'fallback':
+        return {
+          dotClass: 'bg-amber-500',
+          label: `Fallback · ${activeDisplay.name}`,
+          fullTitle: `Fallback Active · ${activeProviderLabel} · ${activeModelId}`,
+        };
+      case 'error':
+        return {
+          dotClass: 'bg-rose-500',
+          label: 'Connection issue',
+          fullTitle: resolvedIndicator.reason || 'Generation failed',
+        };
+      case 'ready':
+      default: {
+        if (unconfigured) {
+          return {
+            dotClass: 'bg-amber-500',
+            label: 'Setup needed',
+            fullTitle: 'No AI providers configured',
+          };
+        }
+        return {
+          dotClass: 'bg-[#0F766E] dark:bg-[#2DD4BF]',
+          label: 'Ready',
+          fullTitle: `Ready · ${selectedDisplay.provider} · ${selectedDisplay.name}`,
+        };
+      }
+    }
+  };
+
+  const indicator = getStatusPresentation();
+
+  const handleCopyConversation = async () => {
+    const formatted = formatConversationForCopy(messages);
+    if (!formatted) return;
+    const ok = await copyToClipboard(formatted);
+    if (ok) {
+      setCopyConvStatus('copied');
+      setTimeout(() => setCopyConvStatus('idle'), 2000);
+    } else {
+      setCopyConvStatus('error');
+      setTimeout(() => setCopyConvStatus('idle'), 2500);
+    }
+  };
+
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#F9F9FA] dark:bg-[#191A1C] overflow-hidden relative select-text transition-colors">
-      {/* Top Navbar (Perplexity Minimal Header) */}
-      <header className="border-b border-[#E5E5E8] dark:border-[#26282B] bg-[#F9F9FA]/90 dark:bg-[#191A1C]/90 backdrop-blur-md px-4 py-2.5 flex items-center justify-between z-10 shrink-0">
+    <div className="flex-1 flex flex-col h-full bg-[#F7F7F4] dark:bg-[#161719] overflow-hidden relative select-text transition-colors">
+      {/* Clean Minimal Workspace Header */}
+      <header className="border-b border-[#E2E2DB] dark:border-[#2A2D32] bg-[#F7F7F4]/92 dark:bg-[#161719]/92 backdrop-blur-md px-4 sm:px-6 py-3 flex items-center justify-between z-20 shrink-0 gap-3">
         <div className="flex items-center space-x-2.5 min-w-0">
           {!isSidebarOpen && (
             <button
+              type="button"
               onClick={onToggleSidebar}
               title="Expand sidebar"
               aria-label="Expand sidebar"
-              className="hidden md:flex p-1.5 rounded-lg text-neutral-500 hover:text-neutral-900 dark:text-[#A1A1A1] dark:hover:text-white hover:bg-neutral-200 dark:hover:bg-[#202124] transition-colors"
+              className="hidden md:flex p-1.5 rounded-lg text-[#5C5E64] hover:text-[#1C1D1F] dark:text-[#A1A5AC] dark:hover:text-[#F2F2EF] hover:bg-[#EAEAE4] dark:hover:bg-[#1E2023] transition-colors cursor-pointer"
             >
               <PanelLeftOpen className="h-4 w-4" />
             </button>
           )}
 
           <button
+            type="button"
             onClick={onOpenMobileNav}
-            title="Open menu"
+            title="Open navigation menu"
             aria-label="Open menu"
-            className="md:hidden p-1.5 rounded-lg text-neutral-500 hover:text-neutral-900 dark:text-[#A1A1A1] dark:hover:text-white hover:bg-neutral-200 dark:hover:bg-[#202124] transition-colors"
+            className="md:hidden p-2 -ml-1 rounded-lg text-[#5C5E64] hover:text-[#1C1D1F] dark:text-[#A1A5AC] dark:hover:text-[#F2F2EF] hover:bg-[#EAEAE4] dark:hover:bg-[#1E2023] transition-colors cursor-pointer"
           >
             <Menu className="h-4 w-4" />
           </button>
 
-          <div className="min-w-0">
-            <h2 className="text-xs sm:text-sm font-semibold text-neutral-900 dark:text-[#F5F5F5] truncate max-w-xs sm:max-w-md md:max-w-lg">
-              {sessionTitle}
-            </h2>
-            <div className="flex items-center space-x-1.5 text-[11px] text-neutral-500 dark:text-[#777777]">
-              <span>Model:</span>
-              <span className="font-mono text-neutral-700 dark:text-[#A1A1A1]">{sessionModel}</span>
-            </div>
-          </div>
+          {!isSidebarOpen && (
+            <span className="hidden md:inline-flex text-[#0F766E] dark:text-[#2DD4BF] shrink-0">
+              <BrandMark size={18} />
+            </span>
+          )}
+
+          <h2 className="text-sm font-semibold text-[#1C1D1F] dark:text-[#F2F2EF] truncate max-w-[180px] sm:max-w-md md:max-w-lg">
+            {sessionTitle}
+          </h2>
         </div>
 
-        {/* Real Provider Health Status */}
-        <div className="flex items-center space-x-2 shrink-0">
-          {providerStatus ? (
-            <div className="hidden sm:flex items-center space-x-1.5 px-2.5 py-1 rounded-md bg-neutral-200/50 dark:bg-[#202124] border border-neutral-300/60 dark:border-[#333538] text-[11px] text-neutral-600 dark:text-[#A1A1A1]">
-              <span className="h-1.5 w-1.5 rounded-full bg-teal-500" />
-              <span>
-                {providerStatus.geminiConfigured
-                  ? 'Gemini Primary Active'
-                  : providerStatus.groqConfigured
-                  ? 'Groq Fallback Active'
-                  : 'NVIDIA Active'}
-              </span>
-            </div>
-          ) : (
-            <div className="flex items-center space-x-1.5 px-2 py-0.5 rounded text-[11px] text-neutral-500">
-              <span className="h-1.5 w-1.5 rounded-full bg-teal-500" />
-              <span>Multi-Provider Active</span>
-            </div>
+        {/* Right Header Controls: Copy Conversation & Subtle Status Diagnostics Popover */}
+        <div className="flex items-center space-x-2.5 shrink-0">
+          {hasMessages && (
+            <button
+              type="button"
+              onClick={handleCopyConversation}
+              title="Copy full conversation"
+              aria-label="Copy conversation"
+              className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-[#FFFFFF] dark:bg-[#1E2023] border border-[#E2E2DB] dark:border-[#2A2D32] hover:border-[#0F766E]/45 dark:hover:border-[#2DD4BF]/45 text-xs font-medium text-[#5C5E64] dark:text-[#A1A5AC] hover:text-[#1C1D1F] dark:hover:text-[#F2F2EF] transition-colors cursor-pointer"
+            >
+              {copyConvStatus === 'copied' ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                  <span className="text-[#0F766E] dark:text-[#2DD4BF]">Copied</span>
+                </>
+              ) : copyConvStatus === 'error' ? (
+                <>
+                  <Copy className="h-3.5 w-3.5 text-rose-500" />
+                  <span className="text-rose-600 dark:text-rose-400 hidden sm:inline">Copy failed</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Copy conversation</span>
+                </>
+              )}
+            </button>
           )}
+
+          <div className="relative" ref={statusContainerRef}>
+            <button
+              type="button"
+              data-testid="provider-status-indicator"
+              onClick={() => setShowStatusDetails((prev) => !prev)}
+              aria-expanded={showStatusDetails}
+              aria-label="Provider and model details"
+              title={indicator.fullTitle}
+              className="flex items-center space-x-1.5 px-2 py-1 rounded-lg text-xs text-[#5C5E64] dark:text-[#A1A5AC] hover:text-[#1C1D1F] dark:hover:text-[#F2F2EF] hover:bg-[#EAEAE4]/80 dark:hover:bg-[#1E2023] transition-colors cursor-pointer max-w-[230px]"
+            >
+              <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${indicator.dotClass}`} />
+              <span className="truncate">{indicator.label}</span>
+              <ChevronDown className="h-3 w-3 opacity-60 shrink-0 hidden sm:inline" />
+            </button>
+
+            {showStatusDetails && (
+              <div
+                role="dialog"
+                aria-label="Model and provider diagnostics"
+                className="absolute right-0 top-full mt-2 w-72 rounded-xl bg-[#FFFFFF] dark:bg-[#1E2023] border border-[#E2E2DB] dark:border-[#2A2D32] shadow-lg p-3.5 z-50 animate-fadeIn text-xs space-y-2.5 text-[#1C1D1F] dark:text-[#F2F2EF]"
+              >
+                <div className="flex items-center justify-between pb-2 border-b border-[#E2E2DB] dark:border-[#2A2D32]">
+                  <span className="font-semibold">Model & Connection</span>
+                  <span className="text-[11px] text-[#5C5E64] dark:text-[#A1A5AC]">
+                    {indicator.label}
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#5C5E64] dark:text-[#A1A5AC]">Selected model</span>
+                    <span className="font-medium truncate">{selectedDisplay.name}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#5C5E64] dark:text-[#A1A5AC]">Model ID</span>
+                    <span className="font-mono text-[11px] text-[#5C5E64] dark:text-[#A1A5AC] truncate">
+                      {sessionModel}
+                    </span>
+                  </div>
+                  {(resolvedIndicator.state === 'connecting' ||
+                    resolvedIndicator.state === 'fallback' ||
+                    resolvedIndicator.state === 'switching' ||
+                    resolvedIndicator.state === 'generating') && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#5C5E64] dark:text-[#A1A5AC]">Active runtime</span>
+                      <span className="font-medium text-[#0F766E] dark:text-[#2DD4BF] truncate">
+                        {activeProviderLabel} · {activeDisplay.name}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {resolvedIndicator.reason && (
+                  <p className="pt-2 border-t border-[#E2E2DB] dark:border-[#2A2D32] text-[11px] text-[#5C5E64] dark:text-[#A1A5AC] break-words">
+                    {resolvedIndicator.reason}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </header>
+
+      {/* Subtle Action Feedback Notice */}
+      {actionNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-24 right-6 z-40 px-3.5 py-2 rounded-xl bg-[#1C1D1F] dark:bg-[#25282C] text-[#FFFFFF] dark:text-[#F2F2EF] border border-[#32353B] shadow-lg text-xs font-medium animate-fadeIn pointer-events-none"
+        >
+          {actionNotice}
+        </div>
+      )}
 
       {/* Main Workspace Body */}
       {hasMessages ? (
@@ -118,14 +324,16 @@ export function ChatWorkspace({
             messages={messages}
             isGenerating={isGenerating}
             errorMsg={errorMsg}
+            onRegenerate={onRegenerate}
+            onRetry={onRetry || (onRegenerate ? () => onRegenerate() : undefined)}
           />
 
           {/* Docked Bottom Composer during active conversation */}
-          <div className="p-3 md:p-4 bg-gradient-to-t from-[#F9F9FA] dark:from-[#191A1C] via-[#F9F9FA]/90 dark:via-[#191A1C]/90 to-transparent shrink-0">
+          <div className="p-3 sm:p-4 bg-gradient-to-t from-[#F7F7F4] dark:from-[#161719] via-[#F7F7F4]/92 dark:via-[#161719]/92 to-transparent shrink-0">
             <MessageComposer
               value={composerText}
               onChange={setComposerText}
-              onSend={() => onSendMessage(composerText)}
+              onSend={(text, mode) => onSendMessage(text, mode)}
               onStop={onStopGeneration}
               isGenerating={isGenerating}
               selectedModel={sessionModel}
@@ -134,15 +342,37 @@ export function ChatWorkspace({
           </div>
         </div>
       ) : (
-        <WelcomeScreen
-          composerText={composerText}
-          setComposerText={setComposerText}
-          onSendMessage={onSendMessage}
-          onStopGeneration={onStopGeneration}
-          isGenerating={isGenerating}
-          selectedModel={sessionModel}
-          onSelectModel={onSelectModel}
-        />
+        <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
+          {errorMsg && (
+            <div role="alert" className="w-full max-w-2xl mx-auto mt-4 px-4">
+              <div className="p-3 rounded-xl bg-rose-500/8 border border-rose-500/25 text-rose-700 dark:text-rose-400 text-xs flex items-center justify-between gap-3 animate-fadeIn">
+                <div className="flex items-center space-x-2 min-w-0">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-500" />
+                  <span className="break-words">{errorMsg}</span>
+                </div>
+                {onClearError && (
+                  <button
+                    type="button"
+                    onClick={onClearError}
+                    aria-label="Dismiss error"
+                    className="p-1 rounded hover:bg-rose-500/15 text-rose-600 dark:text-rose-400 cursor-pointer shrink-0"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          <WelcomeScreen
+            composerText={composerText}
+            setComposerText={setComposerText}
+            onSendMessage={onSendMessage}
+            onStopGeneration={onStopGeneration}
+            isGenerating={isGenerating}
+            selectedModel={sessionModel}
+            onSelectModel={onSelectModel}
+          />
+        </div>
       )}
     </div>
   );

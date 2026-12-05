@@ -15,6 +15,7 @@ export interface AuthRequest extends Request {
     name: string;
     email: string;
     role: string;
+    status: string;
   };
   sessionId?: number;
 }
@@ -42,6 +43,7 @@ export async function authenticateSession(req: AuthRequest, res: Response, next:
         name: users.name,
         email: users.email,
         role: users.role,
+        status: users.status,
         expiresAt: sessions.expiresAt,
       })
       .from(sessions)
@@ -54,17 +56,23 @@ export async function authenticateSession(req: AuthRequest, res: Response, next:
       return;
     }
 
+    if (result.status === 'suspended') {
+      res.status(403).json({ success: false, message: 'Account suspended. Contact an administrator.' });
+      return;
+    }
+
     req.user = {
       id: result.userId,
       name: result.name,
       email: result.email,
       role: result.role,
+      status: result.status,
     };
     req.sessionId = result.sessionId;
 
     next();
   } catch (error: any) {
-    console.error('Authentication middleware error:', error);
+    console.error('Authentication middleware error:', error?.message || error);
     res.status(500).json({ success: false, message: 'Internal authentication error' });
   }
 }

@@ -6,20 +6,210 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.middleware.js';
 import { db } from '../db/index.js';
-import { conversations, messages, feedback } from '../db/schema.js';
-import { eq, desc, asc, like, or } from 'drizzle-orm';
-import { sendMessageSchema } from '../validators/chat.validator.js';
+import { conversations, messages, feedback, userPreferences } from '../db/schema.js';
+import { eq, and, asc } from 'drizzle-orm';
+import { sendMessageSchema, regenerateMessageSchema } from '../validators/chat.validator.js';
 import { generateMultiProviderStream } from '../services/ai/aiProvider.manager.js';
 import {
   verifyConversationOwnership,
   getConversationMessagesForContext,
   saveMessage,
   createNewConversation,
+  deleteTrailingModelMessages,
+  getConversationFeedbackMap,
 } from '../services/chat.service.js';
 import { getProviderConfigStatus } from '../services/ai/modelAvailability.service.js';
 
 // Map to track ongoing generation controllers for cancellation
 const activeAbortControllers = new Map<string, AbortController>();
+
+function buildSystemPrefix(userId: number, convSystemPrompt?: string | null, mode?: 'search' | 'research') {
+  const prefs = db.select().from(userPreferences).where(eq(userPreferences.userId, userId)).get();
+  const parts: string[] = [];
+  if (prefs?.systemInstructions?.trim()) {
+    parts.push(prefs.systemInstructions.trim());
+  }
+  if (convSystemPrompt?.trim()) {
+    parts.push(convSystemPrompt.trim());
+  }
+  if (mode === 'research') {
+    parts.push('Provide a thorough, well-structured, analytical response with clear headings and concise citations/reasoning.');
+  }
+  return parts.length > 0 ? parts.join('\n\n') : null;
+}
+
+async function streamAssistantResponse(
+  res: Response,
+  userId: number,
+  convId: number,
+  userMsgId: number | null,
+  defaultModel: string,
+  mode?: 'search' | 'research',
+  updatedTitle?: string
+) {
+  // Set up SSE headers
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders();
+
+  const sendSseEvent = (event: string, data: any) => {
+    if (!res.writableEnded) {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    }
+  };
+
+  sendSseEvent('start', {
+    conversationId: convId,
+    messageId: userMsgId,
+    selectedModel: defaultModel,
+    ...(updatedTitle ? { title: updatedTitle } : {}),
+  });
+
+  const conv = db.select().from(conversations).where(eq(conversations.id, convId)).get();
+  const systemText = buildSystemPrefix(userId, conv?.systemPrompt, mode);
+  const rawHistory = getConversationMessagesForContext(convId, 20);
+  const history = systemText
+    ? [{ role: 'system' as const, content: systemText }, ...rawHistory]
+    : rawHistory;
+
+  const abortController = new AbortController();
+  const abortKey = `${userId}-${convId}`;
+  activeAbortControllers.set(abortKey, abortController);
+
+  let streamFinished = false;
+  res.on('close', () => {
+    if (!streamFinished && !abortController.signal.aborted) {
+      abortController.abort();
+    }
+  });
+
+  let fullAssistantResponse = '';
+  let usedProvider = '';
+  let usedModel = defaultModel;
+  let usedIsFallback = false;
+
+  // Keep SSE connection alive across reverse proxies during primary timeout + failover
+  const keepaliveTimer = setInterval(() => {
+    if (!streamFinished && !res.writableEnded && !abortController.signal.aborted) {
+      res.write(': keepalive\n\n');
+    }
+  }, 3000);
+
+  try {
+    const execResult = await generateMultiProviderStream({
+      model: defaultModel,
+      messages: history,
+      signal: abortController.signal,
+      onStatus: (statusEvent) => {
+        if (!streamFinished && !abortController.signal.aborted) {
+          sendSseEvent('status', statusEvent);
+        }
+      },
+    });
+
+    clearInterval(keepaliveTimer);
+
+    usedProvider = execResult.providerName;
+    usedModel = execResult.modelUsed;
+    usedIsFallback = Boolean(execResult.isFallback);
+
+    sendSseEvent('status', {
+      state: usedIsFallback ? 'fallback' : 'generating',
+      provider: usedProvider,
+      model: usedModel,
+      requestedModel: execResult.requestedModel || defaultModel,
+      isFallback: usedIsFallback,
+    });
+
+    for await (const chunk of execResult.stream) {
+      if (abortController.signal.aborted) break;
+      fullAssistantResponse += chunk;
+      sendSseEvent('chunk', {
+        text: chunk,
+        provider: usedProvider,
+        model: usedModel,
+        requestedModel: execResult.requestedModel || defaultModel,
+        isFallback: usedIsFallback,
+      });
+    }
+
+    if (abortController.signal.aborted) {
+      let savedMsgId: number | undefined;
+      if (fullAssistantResponse.trim()) {
+        savedMsgId = saveMessage(convId, 'model', fullAssistantResponse, usedProvider, usedModel);
+      }
+      sendSseEvent('complete', {
+        conversationId: convId,
+        messageId: savedMsgId,
+        content: fullAssistantResponse,
+        provider: usedProvider,
+        model: usedModel,
+        requestedModel: defaultModel,
+        isFallback: usedIsFallback,
+        stopped: true,
+      });
+    } else if (!fullAssistantResponse.trim()) {
+      throw new Error(`Provider ${usedProvider} (${usedModel}) completed without generating any text.`);
+    } else {
+      const assistantMsgId = saveMessage(convId, 'model', fullAssistantResponse, usedProvider, usedModel);
+      console.log(`✅ Stream completed (${usedProvider} / ${usedModel}), ${fullAssistantResponse.length} chars saved as msg #${assistantMsgId}`);
+      sendSseEvent('complete', {
+        conversationId: convId,
+        messageId: assistantMsgId,
+        content: fullAssistantResponse,
+        provider: usedProvider,
+        model: usedModel,
+        requestedModel: defaultModel,
+        isFallback: usedIsFallback,
+        ...(updatedTitle ? { title: updatedTitle } : {}),
+      });
+    }
+  } catch (error: any) {
+    clearInterval(keepaliveTimer);
+    if (abortController.signal.aborted || /generation aborted/i.test(error?.message || '')) {
+      let savedMsgId: number | undefined;
+      if (fullAssistantResponse.trim()) {
+        savedMsgId = saveMessage(convId, 'model', fullAssistantResponse, usedProvider, usedModel);
+      }
+      sendSseEvent('complete', {
+        conversationId: convId,
+        messageId: savedMsgId,
+        content: fullAssistantResponse,
+        provider: usedProvider || undefined,
+        model: usedProvider ? usedModel : undefined,
+        requestedModel: defaultModel,
+        isFallback: usedIsFallback,
+        stopped: true,
+      });
+    } else {
+      console.error('Multi-provider streaming error:', error?.message || error);
+      // Preserve partial output if stream broke mid-way
+      if (fullAssistantResponse.trim()) {
+        saveMessage(convId, 'model', fullAssistantResponse, usedProvider, usedModel);
+      }
+      let userFriendlyMsg = error?.message || 'AI services are temporarily busy. Please try again.';
+      if (/503|unavailable|busy/i.test(userFriendlyMsg) && !/Details:/i.test(userFriendlyMsg)) {
+        userFriendlyMsg = 'AI service is temporarily busy. Please try again or switch model.';
+      }
+      sendSseEvent('error', {
+        message: userFriendlyMsg,
+        partialContent: fullAssistantResponse || undefined,
+        provider: fullAssistantResponse ? usedProvider : undefined,
+        model: fullAssistantResponse ? usedModel : undefined,
+        requestedModel: defaultModel,
+      });
+    }
+  } finally {
+    clearInterval(keepaliveTimer);
+    streamFinished = true;
+    activeAbortControllers.delete(abortKey);
+    if (!res.writableEnded) {
+      res.end();
+    }
+  }
+}
 
 export async function getConversations(req: AuthRequest, res: Response): Promise<void> {
   try {
@@ -30,12 +220,11 @@ export async function getConversations(req: AuthRequest, res: Response): Promise
     }
 
     const searchQuery = (req.query.search as string) || '';
-    const sortBy = (req.query.sort as string) || 'updated'; // newest, oldest, updated
+    const sortBy = (req.query.sort as string) || 'updated';
 
-    let query = db.select().from(conversations).where(eq(conversations.userId, userId));
-    const allConvs = query.all();
+    const allConvs = db.select().from(conversations).where(eq(conversations.userId, userId)).all();
 
-    let filtered = allConvs.filter((c) => {
+    const filtered = allConvs.filter((c) => {
       if (!searchQuery) return true;
       return c.title.toLowerCase().includes(searchQuery.toLowerCase());
     });
@@ -85,17 +274,27 @@ export async function updateConversation(req: AuthRequest, res: Response): Promi
     const conversationId = Number(req.params.id);
     const { title, isPinned, isArchived, systemPrompt, aiModel } = req.body;
 
-    if (!userId || !verifyConversationOwnership(conversationId, userId)) {
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    if (!Number.isInteger(conversationId) || conversationId <= 0) {
+      res.status(400).json({ success: false, message: 'Invalid conversation ID' });
+      return;
+    }
+
+    if (!verifyConversationOwnership(conversationId, userId)) {
       res.status(403).json({ success: false, message: 'Forbidden' });
       return;
     }
 
     const updates: any = { updatedAt: new Date().toISOString() };
-    if (title !== undefined) updates.title = title.trim();
+    if (typeof title === 'string' && title.trim()) updates.title = title.trim();
     if (isPinned !== undefined) updates.isPinned = Boolean(isPinned);
     if (isArchived !== undefined) updates.isArchived = Boolean(isArchived);
     if (systemPrompt !== undefined) updates.systemPrompt = systemPrompt;
-    if (aiModel !== undefined) updates.aiModel = aiModel;
+    if (typeof aiModel === 'string' && aiModel.trim()) updates.aiModel = aiModel.trim();
 
     db.update(conversations).set(updates).where(eq(conversations.id, conversationId)).run();
     const updated = db.select().from(conversations).where(eq(conversations.id, conversationId)).get();
@@ -111,7 +310,17 @@ export async function deleteConversation(req: AuthRequest, res: Response): Promi
     const userId = req.user?.id;
     const conversationId = Number(req.params.id);
 
-    if (!userId || !verifyConversationOwnership(conversationId, userId)) {
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    if (!Number.isInteger(conversationId) || conversationId <= 0) {
+      res.status(400).json({ success: false, message: 'Invalid conversation ID' });
+      return;
+    }
+
+    if (!verifyConversationOwnership(conversationId, userId)) {
       res.status(403).json({ success: false, message: 'Forbidden' });
       return;
     }
@@ -128,7 +337,17 @@ export async function clearMessages(req: AuthRequest, res: Response): Promise<vo
     const userId = req.user?.id;
     const conversationId = Number(req.params.id);
 
-    if (!userId || !verifyConversationOwnership(conversationId, userId)) {
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    if (!Number.isInteger(conversationId) || conversationId <= 0) {
+      res.status(400).json({ success: false, message: 'Invalid conversation ID' });
+      return;
+    }
+
+    if (!verifyConversationOwnership(conversationId, userId)) {
       res.status(403).json({ success: false, message: 'Forbidden' });
       return;
     }
@@ -150,6 +369,11 @@ export async function getMessages(req: AuthRequest, res: Response): Promise<void
       return;
     }
 
+    if (!Number.isInteger(conversationId) || conversationId <= 0) {
+      res.status(400).json({ success: false, message: 'Invalid conversation ID' });
+      return;
+    }
+
     if (!verifyConversationOwnership(conversationId, userId)) {
       res.status(403).json({ success: false, message: 'Forbidden: Access denied to conversation' });
       return;
@@ -159,10 +383,16 @@ export async function getMessages(req: AuthRequest, res: Response): Promise<void
       .select()
       .from(messages)
       .where(eq(messages.conversationId, conversationId))
-      .orderBy(asc(messages.createdAt))
+      .orderBy(asc(messages.createdAt), asc(messages.id))
       .all();
 
-    res.status(200).json({ success: true, messages: chatMessages });
+    const feedbackMap = getConversationFeedbackMap(userId, conversationId);
+    const enriched = chatMessages.map((m) => ({
+      ...m,
+      feedbackRating: feedbackMap.get(m.id) ?? null,
+    }));
+
+    res.status(200).json({ success: true, messages: enriched });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message || 'Error fetching messages' });
   }
@@ -182,90 +412,35 @@ export async function sendMessage(req: AuthRequest, res: Response): Promise<void
       return;
     }
 
-    const { conversationId, content, aiModel } = validation.data;
+    const { conversationId, content, aiModel, mode } = validation.data;
     const status = getProviderConfigStatus();
     const defaultModel = aiModel || status.geminiModel;
 
     let convId = conversationId;
+    let updatedTitle: string | undefined;
+    const snippetTitle = content.trim().replace(/\s+/g, ' ').slice(0, 48) + (content.trim().length > 48 ? '...' : '');
+
     if (!convId) {
-      convId = createNewConversation(userId, content.slice(0, 30) + '...', defaultModel);
+      convId = createNewConversation(userId, snippetTitle, defaultModel);
+      updatedTitle = snippetTitle;
     } else {
       if (!verifyConversationOwnership(convId, userId)) {
         res.status(403).json({ success: false, message: 'Forbidden: Access denied' });
         return;
       }
+      const existingConv = db.select().from(conversations).where(eq(conversations.id, convId)).get();
+      if (existingConv && existingConv.title === 'New Conversation') {
+        db.update(conversations)
+          .set({ title: snippetTitle, updatedAt: new Date().toISOString() })
+          .where(eq(conversations.id, convId))
+          .run();
+        updatedTitle = snippetTitle;
+      }
     }
 
-    // Save user message
     const userMsgId = saveMessage(convId, 'user', content);
 
-    // Set up SSE headers
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Connection', 'keep-alive');
-    res.flushHeaders();
-
-    const sendSseEvent = (event: string, data: any) => {
-      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-    };
-
-    sendSseEvent('start', { conversationId: convId, messageId: userMsgId });
-
-    // Load context history
-    const history = getConversationMessagesForContext(convId, 20);
-
-    const abortController = new AbortController();
-    const abortKey = `${userId}-${convId}`;
-    activeAbortControllers.set(abortKey, abortController);
-
-    let fullAssistantResponse = '';
-    let usedProvider = 'Gemini';
-    let usedModel = defaultModel;
-
-    try {
-      const execResult = await generateMultiProviderStream({
-        model: defaultModel,
-        messages: history,
-        signal: abortController.signal,
-      });
-
-      usedProvider = execResult.providerName;
-      usedModel = execResult.modelUsed;
-
-      for await (const chunk of execResult.stream) {
-        fullAssistantResponse += chunk;
-        sendSseEvent('chunk', { text: chunk, provider: usedProvider, model: usedModel });
-      }
-
-      // Save assistant message upon successful completion
-      const assistantMsgId = saveMessage(convId, 'model', fullAssistantResponse);
-      sendSseEvent('complete', {
-        conversationId: convId,
-        messageId: assistantMsgId,
-        content: fullAssistantResponse,
-        provider: usedProvider,
-        model: usedModel,
-      });
-    } catch (error: any) {
-      if (abortController.signal.aborted) {
-        if (fullAssistantResponse) {
-          saveMessage(convId, 'model', fullAssistantResponse + ' [Stopped]');
-        }
-        sendSseEvent('complete', { conversationId: convId, content: fullAssistantResponse, stopped: true });
-      } else {
-        console.error('Multi-provider streaming error:', error);
-        let userFriendlyMsg = error.message || 'AI services are temporarily busy. Please try again.';
-        if (/503|unavailable|busy/i.test(userFriendlyMsg)) {
-          userFriendlyMsg = 'AI service is temporarily busy. Trying another available provider.';
-        } else if (/429|rate limit/i.test(userFriendlyMsg)) {
-          userFriendlyMsg = 'AI provider rate limit reached. Trying alternate provider if configured.';
-        }
-        sendSseEvent('error', { message: userFriendlyMsg });
-      }
-    } finally {
-      activeAbortControllers.delete(abortKey);
-      res.end();
-    }
+    await streamAssistantResponse(res, userId, convId, userMsgId, defaultModel, mode, updatedTitle);
   } catch (error: any) {
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message || 'Server error during chat send' });
@@ -273,22 +448,60 @@ export async function sendMessage(req: AuthRequest, res: Response): Promise<void
   }
 }
 
-export async function stopGeneration(req: AuthRequest, res: Response): Promise<void> {
+export async function regenerateMessage(req: AuthRequest, res: Response): Promise<void> {
   try {
     const userId = req.user?.id;
-    const { conversationId } = req.body;
-
-    if (!userId || !conversationId) {
-      res.status(400).json({ success: false, message: 'Invalid request' });
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
       return;
     }
 
-    if (!verifyConversationOwnership(Number(conversationId), userId)) {
+    const validation = regenerateMessageSchema.safeParse(req.body);
+    if (!validation.success) {
+      res.status(400).json({ success: false, errors: validation.error.format() });
+      return;
+    }
+
+    const { conversationId, aiModel, targetMessageId, mode } = validation.data;
+    if (!verifyConversationOwnership(conversationId, userId)) {
+      res.status(403).json({ success: false, message: 'Forbidden: Access denied' });
+      return;
+    }
+
+    deleteTrailingModelMessages(conversationId, targetMessageId);
+
+    const status = getProviderConfigStatus();
+    const modelToUse = aiModel || status.geminiModel;
+
+    await streamAssistantResponse(res, userId, conversationId, null, modelToUse, mode);
+  } catch (error: any) {
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message || 'Server error during regenerate' });
+    }
+  }
+}
+
+export async function stopGeneration(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const userId = req.user?.id;
+    const convId = Number(req.body?.conversationId);
+
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    if (!Number.isInteger(convId) || convId <= 0) {
+      res.status(400).json({ success: false, message: 'Invalid conversation ID' });
+      return;
+    }
+
+    if (!verifyConversationOwnership(convId, userId)) {
       res.status(403).json({ success: false, message: 'Forbidden' });
       return;
     }
 
-    const abortKey = `${userId}-${conversationId}`;
+    const abortKey = `${userId}-${convId}`;
     const controller = activeAbortControllers.get(abortKey);
     if (controller) {
       controller.abort();
@@ -312,12 +525,45 @@ export async function submitFeedback(req: AuthRequest, res: Response): Promise<v
       return;
     }
 
-    db.insert(feedback).values({
-      userId,
-      messageId,
-      rating: Number(rating),
-      comment,
-    }).run();
+    if (!Number.isInteger(messageId) || messageId <= 0) {
+      res.status(400).json({ success: false, message: 'Invalid message ID' });
+      return;
+    }
+
+    const numericRating = Number(rating);
+    if (numericRating !== 1 && numericRating !== -1) {
+      res.status(400).json({ success: false, message: 'Rating must be 1 or -1' });
+      return;
+    }
+
+    const cleanComment =
+      typeof comment === 'string' && comment.trim() ? comment.trim().slice(0, 1000) : null;
+
+    const msg = db.select().from(messages).where(eq(messages.id, messageId)).get();
+    if (!msg || !verifyConversationOwnership(msg.conversationId, userId)) {
+      res.status(404).json({ success: false, message: 'Message not found' });
+      return;
+    }
+
+    const existing = db
+      .select()
+      .from(feedback)
+      .where(and(eq(feedback.userId, userId), eq(feedback.messageId, messageId)))
+      .get();
+
+    if (existing) {
+      db.update(feedback)
+        .set({ rating: numericRating, comment: cleanComment })
+        .where(eq(feedback.id, existing.id))
+        .run();
+    } else {
+      db.insert(feedback).values({
+        userId,
+        messageId,
+        rating: numericRating,
+        comment: cleanComment,
+      }).run();
+    }
 
     res.status(201).json({ success: true, message: 'Feedback submitted successfully' });
   } catch (error: any) {

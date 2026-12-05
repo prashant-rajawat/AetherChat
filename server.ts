@@ -4,6 +4,7 @@
  */
 
 import express from 'express';
+import http from 'http';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -18,6 +19,7 @@ const PORT = process.env.PORT || 3000;
 
 async function startServer() {
   const app = express();
+  const httpServer = http.createServer(app);
 
   app.set('trust proxy', 1);
   app.use(express.json());
@@ -27,9 +29,15 @@ async function startServer() {
   app.use('/api', apiRouter);
 
   if (!isProduction) {
-    // Create Vite server in middleware mode
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
+    // Create Vite server in middleware mode bound to the same HTTP server on port 3000.
+    // Even when DISABLE_HMR=true, Vite 8 client still opens a same-origin WS unless ws.server is attached.
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ws: { server: httpServer },
+        ...(hmrDisabled ? { hmr: false } : {}),
+      } as any,
       appType: 'spa',
     });
 
@@ -43,7 +51,7 @@ async function startServer() {
     });
   }
 
-  app.listen(Number(PORT), '0.0.0.0', () => {
+  httpServer.listen(Number(PORT), '0.0.0.0', () => {
     console.log(`Server running at http://localhost:${PORT}`);
   });
 }

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Request, Response } from 'express';
+import { Request, Response, CookieOptions } from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { db } from '../db/index.js';
@@ -11,7 +11,30 @@ import { users, sessions } from '../db/schema.js';
 import { eq } from 'drizzle-orm';
 import { registerSchema, loginSchema } from '../validators/auth.validator.js';
 import { hashToken, AuthRequest } from '../middleware/auth.middleware.js';
-import { config } from '../config/env.js';
+
+function getSessionCookieOptions(req: Request, withMaxAge = true): CookieOptions {
+  const isHttps =
+    req.secure ||
+    req.headers['x-forwarded-proto'] === 'https' ||
+    process.env.NODE_ENV === 'production';
+
+  const opts: CookieOptions & { partitioned?: boolean } = {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: isHttps ? 'none' : 'lax',
+    path: '/',
+  };
+
+  if (isHttps) {
+    opts.partitioned = true;
+  }
+
+  if (withMaxAge) {
+    opts.maxAge = 7 * 24 * 60 * 60 * 1000;
+  }
+
+  return opts;
+}
 
 export async function signup(req: Request, res: Response): Promise<void> {
   try {
@@ -42,7 +65,6 @@ export async function signup(req: Request, res: Response): Promise<void> {
 
     const userId = Number(insertResult.lastInsertRowid);
 
-    // Create session token
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = hashToken(rawToken);
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -53,12 +75,7 @@ export async function signup(req: Request, res: Response): Promise<void> {
       expiresAt,
     }).run();
 
-    res.cookie('token', rawToken, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'none',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
+    res.cookie('token', rawToken, getSessionCookieOptions(req, true));
 
     res.status(201).json({
       success: true,
@@ -71,7 +88,7 @@ export async function signup(req: Request, res: Response): Promise<void> {
       },
     });
   } catch (error: any) {
-    console.error('Signup error:', error);
+    console.error('Signup error:', error?.message || error);
     res.status(500).json({ success: false, message: 'Internal server error during signup' });
   }
 }
@@ -93,13 +110,17 @@ export async function login(req: Request, res: Response): Promise<void> {
       return;
     }
 
+    if (user.status === 'suspended') {
+      res.status(403).json({ success: false, message: 'This account has been suspended. Contact an administrator.' });
+      return;
+    }
+
     const isMatch = await bcrypt.compare(password, user.passwordHash);
     if (!isMatch) {
       res.status(401).json({ success: false, message: 'Invalid email or password.' });
       return;
     }
 
-    // Create session token
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = hashToken(rawToken);
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -110,12 +131,7 @@ export async function login(req: Request, res: Response): Promise<void> {
       expiresAt,
     }).run();
 
-    res.cookie('token', rawToken, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'none',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
+    res.cookie('token', rawToken, getSessionCookieOptions(req, true));
 
     res.status(200).json({
       success: true,
@@ -128,7 +144,7 @@ export async function login(req: Request, res: Response): Promise<void> {
       },
     });
   } catch (error: any) {
-    console.error('Login error:', error);
+    console.error('Login error:', error?.message || error);
     res.status(500).json({ success: false, message: 'Internal server error during login' });
   }
 }
@@ -141,10 +157,10 @@ export async function logout(req: AuthRequest, res: Response): Promise<void> {
       db.delete(sessions).where(eq(sessions.tokenHash, tokenHash)).run();
     }
 
-    res.clearCookie('token', { secure: true, sameSite: 'none' });
+    res.clearCookie('token', getSessionCookieOptions(req, false));
     res.status(200).json({ success: true, message: 'Logged out successfully' });
   } catch (error: any) {
-    console.error('Logout error:', error);
+    console.error('Logout error:', error?.message || error);
     res.status(500).json({ success: false, message: 'Internal server error during logout' });
   }
 }
@@ -170,7 +186,7 @@ export async function getMe(req: AuthRequest, res: Response): Promise<void> {
 
     res.status(200).json({ success: true, user });
   } catch (error: any) {
-    console.error('GetMe error:', error);
+    console.error('GetMe error:', error?.message || error);
     res.status(500).json({ success: false, message: 'Internal server error fetching profile' });
   }
 }

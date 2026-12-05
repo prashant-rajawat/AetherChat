@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Router } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import healthRouter from './routes/health.routes.js';
@@ -13,14 +13,70 @@ import userRouter from './routes/user.routes.js';
 import adminRouter from './routes/admin.routes.js';
 import { errorHandler } from './middleware/errorHandler.middleware.js';
 import { initializeDatabase } from './db/index.js';
+import { config } from './config/env.js';
 
 // Initialize SQLite database tables on boot
 initializeDatabase();
 
 const router = Router();
 
-router.use(cors({ origin: true, credentials: true }));
+function isOriginAllowedForRequest(origin: string, req: Request): boolean {
+  try {
+    const parsedOrigin = new URL(origin);
+    const forwardedHost = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim();
+    const requestHost = forwardedHost || req.headers.host;
+
+    if (requestHost && parsedOrigin.host === requestHost) {
+      return true;
+    }
+
+    if (config.appUrl) {
+      try {
+        if (parsedOrigin.origin === new URL(config.appUrl).origin) {
+          return true;
+        }
+      } catch {
+        // Ignore invalid APP_URL placeholder
+      }
+    }
+
+    if (config.allowedOrigins.includes(parsedOrigin.origin)) {
+      return true;
+    }
+
+    if (
+      config.nodeEnv !== 'production' &&
+      (parsedOrigin.hostname === 'localhost' || parsedOrigin.hostname === '127.0.0.1')
+    ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 router.use(cookieParser());
+
+// Enforce origin allowlist: reject cross-origin mutating requests cleanly with 403 and avoid 500 CORS throws
+router.use((req: Request, res: Response, next: NextFunction) => {
+  const origin = req.headers.origin;
+  if (!origin) {
+    return next();
+  }
+
+  const allowed = isOriginAllowedForRequest(origin, req);
+  const mutatingMethods = ['POST', 'PUT', 'PATCH', 'DELETE'];
+  if (!allowed && mutatingMethods.includes(req.method)) {
+    res.status(403).json({ success: false, message: 'Cross-origin mutation rejected' });
+    return;
+  }
+
+  return cors({
+    origin: allowed,
+    credentials: true,
+  })(req, res, next);
+});
 
 router.use('/health', healthRouter);
 router.use('/auth', authRouter);

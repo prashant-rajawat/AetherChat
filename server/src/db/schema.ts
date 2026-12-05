@@ -42,6 +42,8 @@ export const messages = sqliteTable('messages', {
   conversationId: integer('conversation_id').notNull().references(() => conversations.id, { onDelete: 'cascade' }),
   role: text('role', { enum: ['user', 'model', 'system'] }).notNull(),
   content: text('content').notNull(),
+  provider: text('provider'),
+  model: text('model'),
   attachmentUrl: text('attachment_url'),
   attachmentName: text('attachment_name'),
   attachmentType: text('attachment_type'),
@@ -51,7 +53,7 @@ export const messages = sqliteTable('messages', {
 export const userPreferences = sqliteTable('user_preferences', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   userId: integer('user_id').notNull().unique().references(() => users.id, { onDelete: 'cascade' }),
-  theme: text('theme', { enum: ['light', 'dark', 'system'] }).notNull().default('dark'),
+  theme: text('theme', { enum: ['light', 'dark', 'system'] }).notNull().default('light'),
   chatbotName: text('chatbot_name').notNull().default('AetherChat'),
   defaultProvider: text('default_provider').notNull().default('Gemini'),
   defaultModel: text('default_model').notNull().default('gemini-3.8-flash'),

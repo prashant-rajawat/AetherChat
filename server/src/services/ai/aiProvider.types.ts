@@ -8,16 +8,28 @@ export interface AIMessage {
   content: string;
 }
 
+export interface AIProviderStatusEvent {
+  state: 'connecting' | 'switching' | 'generating' | 'fallback';
+  provider: string;
+  model: string;
+  requestedModel: string;
+  isFallback: boolean;
+  reason?: string;
+}
+
 export interface AIProviderOptions {
   model: string;
   messages: AIMessage[];
   signal?: AbortSignal;
+  onStatus?: (status: AIProviderStatusEvent) => void;
 }
 
 export interface AIExecutionResult {
   stream: AsyncGenerator<string, void, unknown>;
   providerName: string;
   modelUsed: string;
+  requestedModel?: string;
+  isFallback?: boolean;
 }
 
 export interface IAIProvider {
