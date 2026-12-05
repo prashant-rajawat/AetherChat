@@ -4,7 +4,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Conversation, Message, GenerationStatus, ProviderStatusInfo } from '../types/index.js';
+import { Conversation, Message, GenerationStatus, ProviderStatusInfo, AttachmentMetadata } from '../types/index.js';
 import { getModelDisplayInfo } from '../components/ModelSelector.js';
 import {
   fetchConversationsApi,
@@ -26,7 +26,9 @@ export function useChatUI() {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [filterView, setFilterView] = useState<'all' | 'pinned' | 'archived'>('all');
+  const [filterView, setFilterView] = useState<'all' | 'pinned' | 'archived'>(
+    typeof window !== 'undefined' && window.location.pathname === '/archive' ? 'archived' : 'all'
+  );
   const [composerText, setComposerText] = useState<string>('');
   const [selectedModel, setSelectedModel] = useState<string>('gemini-3.8-flash');
   const [generationStatus, setGenerationStatus] = useState<GenerationStatus>('idle');
@@ -43,7 +45,12 @@ export function useChatUI() {
   const initialLoadedRef = useRef<boolean>(false);
   const streamRunIdRef = useRef<number>(0);
   const skipNextFetchConvIdRef = useRef<number | null>(null);
-  const lastUnsentPromptRef = useRef<{ content: string; mode: 'search' | 'research'; tempUserId: number } | null>(null);
+  const lastUnsentPromptRef = useRef<{
+    content: string;
+    mode: 'search' | 'research';
+    tempUserId: number;
+    attachments?: AttachmentMetadata[];
+  } | null>(null);
 
   const isGenerating = generationStatus === 'sending' || generationStatus === 'streaming';
 
@@ -323,8 +330,13 @@ export function useChatUI() {
     }
   }, [activeSessionId]);
 
-  const sendMessage = useCallback(async (content: string, mode: 'search' | 'research' = 'search') => {
-    if (!content.trim() || isGenerating) return;
+  const sendMessage = useCallback(async (
+    content: string,
+    mode: 'search' | 'research' = 'search',
+    sentAttachments?: AttachmentMetadata[]
+  ) => {
+    const attachmentList = Array.isArray(sentAttachments) && sentAttachments.length > 0 ? sentAttachments : undefined;
+    if ((!content.trim() && !attachmentList) || isGenerating) return;
 
     setErrorMsg(null);
     const userMsgContent = content.trim();
@@ -342,6 +354,7 @@ export function useChatUI() {
       role: 'user',
       content: userMsgContent,
       createdAt: new Date().toISOString(),
+      attachments: attachmentList,
     };
 
     const tempAssistantMsg: Message = {
@@ -363,7 +376,12 @@ export function useChatUI() {
     });
 
     const runId = ++streamRunIdRef.current;
-    lastUnsentPromptRef.current = { content: userMsgContent, mode, tempUserId };
+    lastUnsentPromptRef.current = {
+      content: userMsgContent,
+      mode,
+      tempUserId,
+      attachments: attachmentList,
+    };
 
     let resolvedConvId = targetConvId;
     if (targetConvId) {
@@ -525,7 +543,8 @@ export function useChatUI() {
         });
       },
       mode,
-      handleStatusUpdate
+      handleStatusUpdate,
+      attachmentList?.map((a) => a.id)
     );
 
     abortHandlerRef.current = abortFn;
@@ -706,7 +725,7 @@ export function useChatUI() {
     if (unsent) {
       lastUnsentPromptRef.current = null;
       setMessages((prev) => prev.filter((m) => m.id !== unsent.tempUserId));
-      await sendMessage(unsent.content, unsent.mode);
+      await sendMessage(unsent.content, unsent.mode, unsent.attachments);
       return;
     }
     await regenerateMessage();

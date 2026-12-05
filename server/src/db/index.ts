@@ -106,9 +106,51 @@ export function initializeDatabase() {
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
       );
 
+      CREATE TABLE IF NOT EXISTS user_providers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        provider_id TEXT NOT NULL,
+        provider_name TEXT NOT NULL,
+        encrypted_api_key TEXT NOT NULL,
+        iv TEXT NOT NULL,
+        auth_tag TEXT NOT NULL,
+        base_url TEXT,
+        default_model TEXT NOT NULL,
+        is_fallback_enabled INTEGER NOT NULL DEFAULT 0,
+        is_valid INTEGER NOT NULL DEFAULT 1,
+        last_validated_at TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS attachments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        conversation_id INTEGER,
+        message_id INTEGER,
+        original_filename TEXT NOT NULL,
+        storage_key TEXT NOT NULL UNIQUE,
+        mime_type TEXT NOT NULL,
+        file_extension TEXT NOT NULL,
+        file_size INTEGER NOT NULL,
+        sha256 TEXT NOT NULL,
+        processing_status TEXT NOT NULL DEFAULT 'pending',
+        extracted_text TEXT,
+        extraction_error TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE,
+        FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
+      );
+
       CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash);
       CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id, updated_at);
       CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_user_providers_user ON user_providers(user_id);
+      CREATE INDEX IF NOT EXISTS idx_attachments_user ON attachments(user_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_attachments_conv ON attachments(conversation_id);
+      CREATE INDEX IF NOT EXISTS idx_attachments_msg ON attachments(message_id);
 
       -- Safe column migrations if tables existed previously
       -- (SQLite ignores ALTER TABLE ADD COLUMN if column already exists or we catch errors)

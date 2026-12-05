@@ -5,6 +5,7 @@
 
 import { IAIProvider, AIProviderOptions } from './aiProvider.types.js';
 import { classifyProviderError, ProviderStreamError, sanitizeErrorMessage } from './providerError.js';
+import { buildOpenAIContentForMessage } from './attachmentMessageBuilder.js';
 
 const GROQ_CONNECT_TIMEOUT_MS = 12000;
 const GROQ_NEXT_CHUNK_TIMEOUT_MS = 25000;
@@ -94,7 +95,7 @@ export class GroqProvider implements IAIProvider {
       model,
       messages: options.messages.map((m) => ({
         role: m.role === 'model' ? 'assistant' : m.role,
-        content: m.content,
+        content: buildOpenAIContentForMessage(m, false),
       })),
       stream: true,
     };

@@ -7,15 +7,30 @@ import React from 'react';
 import { Code2, Search, Terminal, Lightbulb, ArrowUpRight } from 'lucide-react';
 import { MessageComposer } from './MessageComposer.js';
 import { BrandLogo } from './BrandLogo.js';
+import { AttachmentMetadata, ComposerAttachment } from '../types/index.js';
 
 interface WelcomeScreenProps {
   composerText: string;
   setComposerText: (text: string) => void;
-  onSendMessage: (text: string, mode?: 'search' | 'research') => void;
+  onSendMessage: (
+    text: string,
+    mode?: 'search' | 'research',
+    attachments?: AttachmentMetadata[]
+  ) => void;
   onStopGeneration: () => void;
   isGenerating: boolean;
   selectedModel: string;
   onSelectModel: (model: string) => void;
+  conversationId?: number | null;
+  attachments?: ComposerAttachment[];
+  attachmentNotice?: string | null;
+  onClearAttachmentNotice?: () => void;
+  onAddFiles?: (files: FileList | File[]) => void;
+  onRetryAttachment?: (localId: string) => void;
+  onRemoveAttachment?: (localId: string) => void;
+  onConsumeAttachments?: () => AttachmentMetadata[];
+  isWorkspaceDragActive?: boolean;
+  workspaceManagesDrop?: boolean;
 }
 
 export function WelcomeScreen({
@@ -26,6 +41,16 @@ export function WelcomeScreen({
   isGenerating,
   selectedModel,
   onSelectModel,
+  conversationId = null,
+  attachments,
+  attachmentNotice,
+  onClearAttachmentNotice,
+  onAddFiles,
+  onRetryAttachment,
+  onRemoveAttachment,
+  onConsumeAttachments,
+  isWorkspaceDragActive = false,
+  workspaceManagesDrop = false,
 }: WelcomeScreenProps) {
   const quickTopics = [
     {
@@ -69,7 +94,7 @@ export function WelcomeScreen({
             What do you want to know?
           </h1>
           <p className="text-xs sm:text-sm text-[#5C5E64] dark:text-[#A1A5AC] max-w-md mx-auto leading-relaxed">
-            Bring questions, technical writing, and code together in one calm workspace.
+            Bring questions, documents, images, and code together in one calm workspace.
           </p>
         </div>
 
@@ -77,11 +102,21 @@ export function WelcomeScreen({
           <MessageComposer
             value={composerText}
             onChange={setComposerText}
-            onSend={(text, mode) => onSendMessage(text, mode)}
+            onSend={(text, mode, sentAtts) => onSendMessage(text, mode, sentAtts)}
             onStop={onStopGeneration}
             isGenerating={isGenerating}
             selectedModel={selectedModel}
             onSelectModel={onSelectModel}
+            conversationId={conversationId}
+            attachments={attachments}
+            attachmentNotice={attachmentNotice}
+            onClearAttachmentNotice={onClearAttachmentNotice}
+            onAddFiles={onAddFiles}
+            onRetryAttachment={onRetryAttachment}
+            onRemoveAttachment={onRemoveAttachment}
+            onConsumeAttachments={onConsumeAttachments}
+            isWorkspaceDragActive={isWorkspaceDragActive}
+            workspaceManagesDrop={workspaceManagesDrop}
           />
         </div>
 

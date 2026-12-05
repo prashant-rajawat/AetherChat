@@ -6,9 +6,15 @@
 import dotenv from 'dotenv';
 import crypto from 'crypto';
 
+import path from 'path';
+
 dotenv.config();
 
 const runtimeFallbackSecret = crypto.randomBytes(32).toString('hex');
+const parsedMaxMb = Number(process.env.MAX_ATTACHMENT_SIZE_MB || '10');
+const maxAttachmentSizeMb = Number.isFinite(parsedMaxMb) && parsedMaxMb > 0 ? Math.min(parsedMaxMb, 25) : 10;
+const parsedRetentionHours = Number(process.env.ATTACHMENT_RETENTION_HOURS || '24');
+const attachmentRetentionHours = Number.isFinite(parsedRetentionHours) && parsedRetentionHours > 0 ? parsedRetentionHours : 24;
 
 export const config = {
   port: process.env.PORT || 3000,
@@ -23,4 +29,8 @@ export const config = {
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean),
+  uploadStorageDir: path.resolve(process.env.UPLOAD_STORAGE_DIR || './data/uploads'),
+  maxAttachmentSizeBytes: maxAttachmentSizeMb * 1024 * 1024,
+  maxAttachmentsPerMessage: 5,
+  attachmentRetentionHours,
 };

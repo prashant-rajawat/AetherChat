@@ -4,8 +4,8 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import { PanelLeftOpen, Menu, Copy, Check, AlertCircle, X, ChevronDown } from 'lucide-react';
-import { Conversation, Message, ProviderStatusInfo } from '../types/index.js';
+import { PanelLeftOpen, Menu, Copy, Check, AlertCircle, X, ChevronDown, UploadCloud } from 'lucide-react';
+import { AttachmentMetadata, Conversation, Message, ProviderStatusInfo } from '../types/index.js';
 import { WelcomeScreen } from './WelcomeScreen.js';
 import { MessageList } from './MessageList.js';
 import { MessageComposer } from './MessageComposer.js';
@@ -13,6 +13,7 @@ import { getModelDisplayInfo } from './ModelSelector.js';
 import { BrandMark } from './BrandLogo.js';
 import { fetchProviderStatusApi } from '../services/chatService.js';
 import { copyToClipboard, formatConversationForCopy } from '../utils/clipboard.js';
+import { useAttachments } from '../hooks/useAttachments.js';
 
 interface ChatWorkspaceProps {
   session: Conversation | null;
@@ -22,7 +23,11 @@ interface ChatWorkspaceProps {
   onOpenMobileNav: () => void;
   composerText: string;
   setComposerText: (text: string) => void;
-  onSendMessage: (text: string, mode?: 'search' | 'research') => void;
+  onSendMessage: (
+    text: string,
+    mode?: 'search' | 'research',
+    attachments?: AttachmentMetadata[]
+  ) => void;
   onRegenerate?: (messageId?: number) => void;
   onRetry?: () => void;
   onStopGeneration: () => void;
@@ -33,6 +38,13 @@ interface ChatWorkspaceProps {
   actionNotice?: string | null;
   selectedModel: string;
   onSelectModel: (model: string) => void;
+}
+
+function hasFileTransfer(dataTransfer?: DataTransfer | null): boolean {
+  if (!dataTransfer) return false;
+  if (dataTransfer.files && dataTransfer.files.length > 0) return true;
+  if (!dataTransfer.types) return false;
+  return Array.from(dataTransfer.types).includes('Files');
 }
 
 export function ChatWorkspace({
@@ -58,10 +70,15 @@ export function ChatWorkspace({
   const [providerConfig, setProviderConfig] = useState<any>(null);
   const [copyConvStatus, setCopyConvStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const [showStatusDetails, setShowStatusDetails] = useState(false);
+  const [isDragActive, setIsDragActive] = useState(false);
   const statusContainerRef = useRef<HTMLDivElement>(null);
+  const dragCounterRef = useRef(0);
+  const prevSessionIdRef = useRef<number | null>(session?.id ?? null);
+
+  const attachmentState = useAttachments(session?.id ?? null);
 
   const hasMessages = messages.length > 0;
-  const sessionTitle = session?.title || 'New Thread';
+  const sessionTitle = session?.title || 'New Chat';
   const sessionModel = session?.aiModel || selectedModel || 'gemini-3.8-flash';
   const selectedDisplay = getModelDisplayInfo(sessionModel);
 
@@ -69,6 +86,38 @@ export function ChatWorkspace({
     fetchProviderStatusApi().then((status) => {
       if (status) setProviderConfig(status);
     });
+  }, []);
+
+  // Clear pending unsent attachments when switching to a different conversation
+  useEffect(() => {
+    const currentId = session?.id ?? null;
+    if (prevSessionIdRef.current !== currentId) {
+      prevSessionIdRef.current = currentId;
+      attachmentState.clearPendingAttachments(true);
+    }
+  }, [session?.id, attachmentState.clearPendingAttachments]);
+
+  // Prevent browser default file-open behavior outside workspace & reset stuck drag state
+  useEffect(() => {
+    const preventWindowDragDrop = (e: DragEvent) => {
+      if (hasFileTransfer(e.dataTransfer)) {
+        e.preventDefault();
+      }
+    };
+    const resetDragState = () => {
+      dragCounterRef.current = 0;
+      setIsDragActive(false);
+    };
+    window.addEventListener('dragover', preventWindowDragDrop);
+    window.addEventListener('drop', preventWindowDragDrop);
+    window.addEventListener('drop', resetDragState);
+    window.addEventListener('dragend', resetDragState);
+    return () => {
+      window.removeEventListener('dragover', preventWindowDragDrop);
+      window.removeEventListener('drop', preventWindowDragDrop);
+      window.removeEventListener('drop', resetDragState);
+      window.removeEventListener('dragend', resetDragState);
+    };
   }, []);
 
   useEffect(() => {
@@ -90,6 +139,39 @@ export function ChatWorkspace({
       document.removeEventListener('keydown', handleEscape);
     };
   }, [showStatusDetails]);
+
+  const handleWorkspaceDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!hasFileTransfer(e.dataTransfer) || isGenerating) return;
+    e.preventDefault();
+    dragCounterRef.current += 1;
+    setIsDragActive(true);
+  };
+
+  const handleWorkspaceDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!hasFileTransfer(e.dataTransfer)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = isGenerating ? 'none' : 'copy';
+  };
+
+  const handleWorkspaceDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!hasFileTransfer(e.dataTransfer) && dragCounterRef.current === 0) return;
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+    if (dragCounterRef.current === 0) {
+      setIsDragActive(false);
+    }
+  };
+
+  const handleWorkspaceDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    dragCounterRef.current = 0;
+    setIsDragActive(false);
+
+    if (isGenerating) return;
+    const files = e.dataTransfer?.files;
+    if (files && files.length > 0) {
+      await attachmentState.addFiles(files);
+    }
+  };
 
   const resolvedIndicator: ProviderStatusInfo = providerStatusInfo || {
     state: errorMsg ? 'error' : isGenerating ? 'generating' : 'ready',
@@ -177,7 +259,35 @@ export function ChatWorkspace({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#F7F7F4] dark:bg-[#161719] overflow-hidden relative select-text transition-colors">
+    <div
+      data-testid="chat-workspace"
+      onDragEnter={handleWorkspaceDragEnter}
+      onDragOver={handleWorkspaceDragOver}
+      onDragLeave={handleWorkspaceDragLeave}
+      onDrop={handleWorkspaceDrop}
+      className="flex-1 flex flex-col h-full bg-[#F7F7F4] dark:bg-[#161719] overflow-hidden relative select-text transition-colors"
+    >
+      {/* Drag-and-Drop Workspace Overlay */}
+      {isDragActive && (
+        <div
+          data-testid="drag-drop-overlay"
+          aria-live="polite"
+          className="absolute inset-3 z-40 rounded-2xl border-2 border-dashed border-[#0F766E] dark:border-[#2DD4BF] bg-[#F7F7F4]/92 dark:bg-[#161719]/92 backdrop-blur-[2px] flex items-center justify-center p-6 pointer-events-none animate-fadeIn"
+        >
+          <div className="bg-[#FFFFFF] dark:bg-[#1E2023] border border-[#E2E2DB] dark:border-[#2A2D32] rounded-2xl px-6 py-5 shadow-md text-center max-w-sm">
+            <div className="h-11 w-11 rounded-xl bg-[#0F766E]/10 dark:bg-[#2DD4BF]/12 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center mx-auto mb-3">
+              <UploadCloud className="h-5 w-5" />
+            </div>
+            <p className="text-sm font-semibold text-[#1C1D1F] dark:text-[#F2F2EF]">
+              Drop files to attach
+            </p>
+            <p className="text-xs text-[#5C5E64] dark:text-[#A1A5AC] mt-1 leading-relaxed">
+              PDF, Word, Excel, CSV, PowerPoint, Text, Markdown, or Images (up to 10 MB each)
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Clean Minimal Workspace Header */}
       <header className="border-b border-[#E2E2DB] dark:border-[#2A2D32] bg-[#F7F7F4]/92 dark:bg-[#161719]/92 backdrop-blur-md px-4 sm:px-6 py-3 flex items-center justify-between z-20 shrink-0 gap-3">
         <div className="flex items-center space-x-2.5 min-w-0">
@@ -333,11 +443,21 @@ export function ChatWorkspace({
             <MessageComposer
               value={composerText}
               onChange={setComposerText}
-              onSend={(text, mode) => onSendMessage(text, mode)}
+              onSend={(text, mode, sentAtts) => onSendMessage(text, mode, sentAtts)}
               onStop={onStopGeneration}
               isGenerating={isGenerating}
               selectedModel={sessionModel}
               onSelectModel={onSelectModel}
+              conversationId={session?.id ?? null}
+              attachments={attachmentState.attachments}
+              attachmentNotice={attachmentState.attachmentNotice}
+              onClearAttachmentNotice={attachmentState.clearAttachmentNotice}
+              onAddFiles={attachmentState.addFiles}
+              onRetryAttachment={attachmentState.retryAttachment}
+              onRemoveAttachment={attachmentState.removeAttachment}
+              onConsumeAttachments={attachmentState.consumeSendableAttachments}
+              isWorkspaceDragActive={isDragActive}
+              workspaceManagesDrop={true}
             />
           </div>
         </div>
@@ -371,6 +491,16 @@ export function ChatWorkspace({
             isGenerating={isGenerating}
             selectedModel={sessionModel}
             onSelectModel={onSelectModel}
+            conversationId={session?.id ?? null}
+            attachments={attachmentState.attachments}
+            attachmentNotice={attachmentState.attachmentNotice}
+            onClearAttachmentNotice={attachmentState.clearAttachmentNotice}
+            onAddFiles={attachmentState.addFiles}
+            onRetryAttachment={attachmentState.retryAttachment}
+            onRemoveAttachment={attachmentState.removeAttachment}
+            onConsumeAttachments={attachmentState.consumeSendableAttachments}
+            isWorkspaceDragActive={isDragActive}
+            workspaceManagesDrop={true}
           />
         </div>
       )}

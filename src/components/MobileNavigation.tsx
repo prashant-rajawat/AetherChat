@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Sidebar, SidebarFilterView } from './Sidebar.js';
 import { Conversation } from '../types/index.js';
 
@@ -50,13 +50,63 @@ export function MobileNavigation({
   onOpenSettings,
   onOpenAdmin,
 }: MobileNavigationProps) {
-  if (!isOpen) return null;
+  const [shouldRender, setShouldRender] = useState(isOpen);
+  const [isVisible, setIsVisible] = useState(isOpen);
+
+  useEffect(() => {
+    if (isOpen) {
+      setShouldRender(true);
+      const frame = requestAnimationFrame(() => {
+        setIsVisible(true);
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+
+    setIsVisible(false);
+    const timer = setTimeout(() => {
+      setShouldRender(false);
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!shouldRender) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex md:hidden bg-black/50 backdrop-blur-xs animate-fadeIn">
-      <div className="relative w-72 max-w-[85vw] h-full bg-[#EFEFEA] dark:bg-[#121315] flex flex-col shadow-2xl">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Mobile navigation drawer"
+      className={`fixed inset-0 z-50 flex md:hidden transition-opacity duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+        isVisible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+      }`}
+    >
+      {/* Backdrop */}
+      <div
+        aria-hidden="true"
+        onClick={onClose}
+        className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
+      />
+
+      {/* Sliding Drawer Panel */}
+      <div
+        className={`relative z-10 w-[min(20rem,86vw)] h-full bg-[#EFEFEA] dark:bg-[#121315] border-r border-[#E2E2DB] dark:border-[#2A2D32] flex flex-col shadow-2xl transform transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+          isVisible ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
         <Sidebar
           isOpen={true}
+          isMobile={true}
           onToggle={onClose}
           sessions={sessions}
           activeSessionId={activeSessionId}
@@ -89,7 +139,6 @@ export function MobileNavigation({
           }}
         />
       </div>
-      <div className="flex-1" onClick={onClose} />
     </div>
   );
 }

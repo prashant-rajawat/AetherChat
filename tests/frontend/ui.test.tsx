@@ -75,7 +75,7 @@ describe('AetherChat UI Component Interactions & State Tests', () => {
     cleanup();
   });
 
-  it('renders New Thread button in expanded, collapsed, and mobile navigation without passing SyntheticEvent', () => {
+  it('renders New Chat button in expanded, collapsed, and mobile navigation without passing SyntheticEvent', () => {
     const onNewChat = vi.fn();
     const onClose = vi.fn();
 
@@ -101,8 +101,8 @@ describe('AetherChat UI Component Interactions & State Tests', () => {
       />
     );
 
-    const newThreadBtn = screen.getByRole('button', { name: /New Thread/i });
-    fireEvent.click(newThreadBtn);
+    const newChatBtn = screen.getByRole('button', { name: /New Chat/i });
+    fireEvent.click(newChatBtn);
     expect(onNewChat).toHaveBeenCalledTimes(1);
     expect(onNewChat.mock.calls[0]).toHaveLength(0);
 
@@ -128,7 +128,7 @@ describe('AetherChat UI Component Interactions & State Tests', () => {
       />
     );
 
-    const collapsedNewBtn = screen.getByRole('button', { name: 'New Thread' });
+    const collapsedNewBtn = screen.getByRole('button', { name: 'New Chat' });
     fireEvent.click(collapsedNewBtn);
     expect(onNewChat).toHaveBeenCalledTimes(2);
     expect(onNewChat.mock.calls[1]).toHaveLength(0);
@@ -156,12 +156,12 @@ describe('AetherChat UI Component Interactions & State Tests', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /New Thread/i }));
+    fireEvent.click(screen.getByRole('button', { name: /New Chat/i }));
     expect(onNewChat).toHaveBeenCalledTimes(3);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('provides three-dot menu actions for Pin/Unpin, Rename, Archive, and confirmed Delete plus Pinned Threads section', () => {
+  it('provides three-dot menu actions for Pin/Unpin, Rename, Archive, and confirmed Delete plus Pinned Chats section', () => {
     const onPinSession = vi.fn();
     const onRenameSession = vi.fn();
     const onArchiveSession = vi.fn();
@@ -189,8 +189,8 @@ describe('AetherChat UI Component Interactions & State Tests', () => {
     );
 
     // Section headers present
-    expect(screen.getAllByText('Pinned Threads').length).toBeGreaterThanOrEqual(2); // nav button + section header
-    expect(screen.getByText('Recent Threads')).toBeInTheDocument();
+    expect(screen.getAllByText('Pinned Chats').length).toBeGreaterThanOrEqual(2); // nav button + section header
+    expect(screen.getByText('Recent Chats')).toBeInTheDocument();
 
     // Open three-dot menu for Alpha Thread (unpinned)
     fireEvent.click(screen.getByRole('button', { name: 'Thread actions for Alpha Thread' }));
@@ -846,6 +846,191 @@ describe('AetherChat UI Component Interactions & State Tests', () => {
       expect(screen.getByText('Settings saved successfully')).toBeInTheDocument();
       expect(onPreferencesSaved).toHaveBeenCalledWith({ defaultModel: 'openai/gpt-oss-120b' });
     });
+  });
+
+  it('refines MobileNavigation with smooth slide transition, consistent mobile padding, and Escape dismissal', async () => {
+    const onClose = vi.fn();
+
+    render(
+      <MobileNavigation
+        isOpen={true}
+        onClose={onClose}
+        sessions={sampleSessions}
+        activeSessionId={1}
+        onNewChat={vi.fn()}
+        onSelectSession={vi.fn()}
+        onDeleteSession={vi.fn()}
+        onRenameSession={vi.fn()}
+        onPinSession={vi.fn()}
+        onArchiveSession={vi.fn()}
+        searchQuery=""
+        setSearchQuery={vi.fn()}
+        theme="light"
+        setTheme={vi.fn()}
+        onOpenSettings={vi.fn()}
+        onOpenAdmin={vi.fn()}
+      />
+    );
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    const drawerPanel = dialog.querySelector('aside');
+    expect(drawerPanel?.className).toContain('w-full');
+    expect(drawerPanel?.parentElement?.className).toContain('transition-transform');
+
+    // Escape closes drawer
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // Close menu button closes drawer
+    fireEvent.click(screen.getByRole('button', { name: 'Close navigation menu' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('supports drag-and-drop overlay, multi-file upload, validation errors, failed retry, removal, vision warning, and sending attachments', async () => {
+    let uploadAttempts = 0;
+    let sentRequestBody: any = null;
+
+    global.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/api/chat/providers') {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ success: true, status: { geminiConfigured: true } }),
+        });
+      }
+      if (url === '/api/attachments/upload') {
+        uploadAttempts += 1;
+        const formData = init?.body as FormData;
+        const uploadedFile = formData?.get('files') as File | null;
+        const filename = uploadedFile?.name || 'file.txt';
+
+        if (filename === 'flaky.pdf' && uploadAttempts === 1) {
+          return Promise.resolve({
+            ok: false,
+            status: 500,
+            json: async () => ({ success: false, message: 'Temporary upload error' }),
+          });
+        }
+
+        const isImage = filename.endsWith('.png');
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            attachments: [
+              {
+                id: 500 + uploadAttempts,
+                conversationId: null,
+                messageId: null,
+                originalFilename: filename,
+                mimeType: isImage ? 'image/png' : 'text/plain',
+                fileExtension: isImage ? '.png' : '.txt',
+                fileSize: uploadedFile?.size || 128,
+                processingStatus: isImage ? 'ready' : 'extracted',
+                extractionError: null,
+                hasExtractedText: !isImage,
+                kind: isImage ? 'image' : 'document',
+              },
+            ],
+          }),
+        });
+      }
+      if (url.startsWith('/api/attachments/') && init?.method === 'DELETE') {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true }) });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ success: true }) });
+    }) as any;
+
+    const onSendMessage = vi.fn((text, mode, atts) => {
+      sentRequestBody = { text, mode, atts };
+    });
+
+    const { rerender } = render(
+      <ChatWorkspace
+        session={null}
+        messages={[]}
+        isSidebarOpen={true}
+        onToggleSidebar={vi.fn()}
+        onOpenMobileNav={vi.fn()}
+        composerText="Analyze these files"
+        setComposerText={vi.fn()}
+        onSendMessage={onSendMessage}
+        onStopGeneration={vi.fn()}
+        isGenerating={false}
+        errorMsg={null}
+        selectedModel="openai/gpt-oss-120b"
+        onSelectModel={vi.fn()}
+      />
+    );
+
+    const workspace = screen.getByTestId('chat-workspace');
+
+    // 1. Drag over shows "Drop files to attach" overlay
+    fireEvent.dragEnter(workspace, {
+      dataTransfer: { types: ['Files'], files: [] },
+    });
+    expect(screen.getByTestId('drag-drop-overlay')).toHaveTextContent('Drop files to attach');
+
+    // 2. Reject unsupported executable + drop valid files simultaneously
+    const badFile = new File(['MZ'], 'script.exe', { type: 'application/octet-stream' });
+    const flakyPdf = new File(['%PDF-1.4'], 'flaky.pdf', { type: 'application/pdf' });
+    const pngFile = new File(['pngbytes'], 'mockup.png', { type: 'image/png' });
+
+    fireEvent.drop(workspace, {
+      dataTransfer: { types: ['Files'], files: [badFile, flakyPdf, pngFile] },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('blocked executable/script extension');
+      expect(screen.getByTestId('composer-attachment-flaky.pdf')).toBeInTheDocument();
+      expect(screen.getByTestId('composer-attachment-mockup.png')).toBeInTheDocument();
+    });
+
+    // Vision capability warning displayed because image is attached on text-only model
+    expect(screen.getByRole('status')).toHaveTextContent('text-only and cannot read images directly');
+
+    // Failed attachment offers Retry and recovers on click
+    fireEvent.click(screen.getByRole('button', { name: 'Retry flaky.pdf' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('composer-attachment-flaky.pdf')).toHaveTextContent('Extracted');
+    });
+
+    // Multi-file picker selects another document
+    const fileInput = screen.getByLabelText('Upload attachments') as HTMLInputElement;
+    const notesTxt = new File(['hello notes'], 'notes.txt', { type: 'text/plain' });
+    fireEvent.change(fileInput, { target: { files: [notesTxt] } });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('composer-attachment-notes.txt')).toHaveTextContent('Extracted');
+    });
+
+    // Remove individual file (flaky.pdf)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove flaky.pdf' }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('composer-attachment-flaky.pdf')).not.toBeInTheDocument();
+    });
+
+    // Send message with remaining attachments
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    expect(onSendMessage).toHaveBeenCalledTimes(1);
+    expect(sentRequestBody.text).toBe('Analyze these files');
+    expect(sentRequestBody.atts.map((a: any) => a.originalFilename)).toEqual(['mockup.png', 'notes.txt']);
+
+    // Render MessageBubble with persisted attachments
+    rerender(
+      <MessageBubble
+        message={{
+          id: 101,
+          conversationId: 1,
+          role: 'user',
+          content: 'Analyze these files',
+          createdAt: '2026-12-05T10:00:00.000Z',
+          attachments: sentRequestBody.atts,
+        }}
+      />
+    );
+    expect(screen.getByTestId('message-attachment-mockup.png')).toBeInTheDocument();
+    expect(screen.getByTestId('message-attachment-notes.txt')).toBeInTheDocument();
   });
 });
 

@@ -43,13 +43,22 @@ export async function copyToClipboard(text: string): Promise<boolean> {
 }
 
 export function formatConversationForCopy(
-  messages: Array<{ role: string; content: string }>
+  messages: Array<{ role: string; content: string; attachments?: Array<{ originalFilename: string }> }>
 ): string {
   return messages
-    .filter((m) => (m.role === 'user' || m.role === 'model') && m.content.trim().length > 0)
+    .filter(
+      (m) =>
+        (m.role === 'user' || m.role === 'model') &&
+        (m.content.trim().length > 0 || (Array.isArray(m.attachments) && m.attachments.length > 0))
+    )
     .map((m) => {
       const label = m.role === 'user' ? 'User' : 'AetherChat';
-      return `${label}:\n${m.content.trim()}`;
+      const attLine =
+        m.attachments && m.attachments.length > 0
+          ? `[Attached: ${m.attachments.map((a) => a.originalFilename).join(', ')}]`
+          : '';
+      const body = [attLine, m.content.trim()].filter(Boolean).join('\n');
+      return `${label}:\n${body}`;
     })
     .join('\n\n');
 }

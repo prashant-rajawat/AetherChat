@@ -7,6 +7,7 @@ import { GoogleGenAI } from '@google/genai';
 import { config } from '../../config/env.js';
 import { IAIProvider, AIProviderOptions } from './aiProvider.types.js';
 import { classifyProviderError, ProviderStreamError } from './providerError.js';
+import { buildGeminiPartsForMessage } from './attachmentMessageBuilder.js';
 
 const GEMINI_FIRST_CHUNK_TIMEOUT_MS = 6500;
 const GEMINI_NEXT_CHUNK_TIMEOUT_MS = 25000;
@@ -84,7 +85,7 @@ export class GeminiProvider implements IAIProvider {
       .filter((m) => m.role !== 'system')
       .map((msg) => ({
         role: msg.role === 'user' ? 'user' : 'model',
-        parts: [{ text: msg.content }],
+        parts: buildGeminiPartsForMessage(msg),
       }));
 
     const maxRetries = 1;

@@ -12,12 +12,16 @@ import { sendMessageSchema, regenerateMessageSchema } from '../validators/chat.v
 import { generateMultiProviderStream } from '../services/ai/aiProvider.manager.js';
 import {
   verifyConversationOwnership,
+  verifyAndLoadOwnedAttachments,
+  linkAttachmentsToMessage,
+  getConversationAttachmentsMap,
   getConversationMessagesForContext,
   saveMessage,
   createNewConversation,
   deleteTrailingModelMessages,
   getConversationFeedbackMap,
 } from '../services/chat.service.js';
+import { deleteConversationAttachmentFiles } from '../services/attachmentStorage.service.js';
 import { getProviderConfigStatus } from '../services/ai/modelAvailability.service.js';
 
 // Map to track ongoing generation controllers for cancellation
@@ -102,6 +106,7 @@ async function streamAssistantResponse(
       model: defaultModel,
       messages: history,
       signal: abortController.signal,
+      userId,
       onStatus: (statusEvent) => {
         if (!streamFinished && !abortController.signal.aborted) {
           sendSseEvent('status', statusEvent);
@@ -325,6 +330,7 @@ export async function deleteConversation(req: AuthRequest, res: Response): Promi
       return;
     }
 
+    deleteConversationAttachmentFiles(conversationId);
     db.delete(conversations).where(eq(conversations.id, conversationId)).run();
     res.status(200).json({ success: true, message: 'Conversation deleted successfully' });
   } catch (error: any) {
@@ -352,6 +358,7 @@ export async function clearMessages(req: AuthRequest, res: Response): Promise<vo
       return;
     }
 
+    deleteConversationAttachmentFiles(conversationId);
     db.delete(messages).where(eq(messages.conversationId, conversationId)).run();
     res.status(200).json({ success: true, message: 'Conversation history cleared successfully' });
   } catch (error: any) {
@@ -387,9 +394,11 @@ export async function getMessages(req: AuthRequest, res: Response): Promise<void
       .all();
 
     const feedbackMap = getConversationFeedbackMap(userId, conversationId);
+    const attachmentsMap = getConversationAttachmentsMap(conversationId);
     const enriched = chatMessages.map((m) => ({
       ...m,
       feedbackRating: feedbackMap.get(m.id) ?? null,
+      attachments: attachmentsMap.get(m.id) || [],
     }));
 
     res.status(200).json({ success: true, messages: enriched });
@@ -412,13 +421,43 @@ export async function sendMessage(req: AuthRequest, res: Response): Promise<void
       return;
     }
 
-    const { conversationId, content, aiModel, mode } = validation.data;
+    const { conversationId, content, aiModel, mode, attachmentIds = [] } = validation.data;
     const status = getProviderConfigStatus();
     const defaultModel = aiModel || status.geminiModel;
 
+    // Validate ownership of any attached files before creating/modifying conversation
+    let ownedAttachments: ReturnType<typeof verifyAndLoadOwnedAttachments> = [];
+    if (attachmentIds.length > 0) {
+      try {
+        ownedAttachments = verifyAndLoadOwnedAttachments(userId, attachmentIds, conversationId);
+      } catch (attErr: any) {
+        const msg = attErr?.message || 'Invalid attachment reference';
+        res.status(msg.startsWith('Forbidden') ? 403 : 400).json({ success: false, message: msg });
+        return;
+      }
+
+      // Prevent sending ONLY unreadable/unsupported files with empty prompt text
+      const hasAnyProcessableContent =
+        content.trim().length > 0 ||
+        ownedAttachments.some((a) => a.mimeType.startsWith('image/') || Boolean(a.extractedText));
+
+      if (!hasAnyProcessableContent) {
+        const firstErr =
+          ownedAttachments.find((a) => a.extractionError)?.extractionError ||
+          'Attached files could not be extracted for AI analysis.';
+        res.status(400).json({ success: false, message: firstErr });
+        return;
+      }
+    }
+
     let convId = conversationId;
     let updatedTitle: string | undefined;
-    const snippetTitle = content.trim().replace(/\s+/g, ' ').slice(0, 48) + (content.trim().length > 48 ? '...' : '');
+    const cleanContent = content.trim();
+    const titleSeed =
+      cleanContent ||
+      (ownedAttachments[0] ? `File: ${ownedAttachments[0].originalFilename}` : 'New Chat');
+    const snippetTitle =
+      titleSeed.replace(/\s+/g, ' ').slice(0, 48) + (titleSeed.length > 48 ? '...' : '');
 
     if (!convId) {
       convId = createNewConversation(userId, snippetTitle, defaultModel);
@@ -438,7 +477,10 @@ export async function sendMessage(req: AuthRequest, res: Response): Promise<void
       }
     }
 
-    const userMsgId = saveMessage(convId, 'user', content);
+    const userMsgId = saveMessage(convId, 'user', cleanContent);
+    if (attachmentIds.length > 0) {
+      linkAttachmentsToMessage(userId, convId, userMsgId, attachmentIds);
+    }
 
     await streamAssistantResponse(res, userId, convId, userMsgId, defaultModel, mode, updatedTitle);
   } catch (error: any) {

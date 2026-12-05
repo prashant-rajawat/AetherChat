@@ -6,9 +6,14 @@
 import { GeminiProvider } from './gemini.provider.js';
 import { GroqProvider } from './groq.provider.js';
 import { NvidiaProvider } from './nvidia.provider.js';
-import { AIProviderOptions, AIExecutionResult, IAIProvider } from './aiProvider.types.js';
+import { OpenAICompatibleProvider } from './providers/openaiCompatible.provider.js';
+import { AIProviderOptions, AIExecutionResult, IAIProvider, modelSupportsImages } from './aiProvider.types.js';
 import { getProviderConfigStatus } from './modelAvailability.service.js';
 import { classifyProviderError } from './providerError.js';
+import { db } from '../../db/index.js';
+import { userProviders } from '../../db/schema.js';
+import { eq } from 'drizzle-orm';
+import { decryptApiKey } from '../encryption.service.js';
 
 const geminiProvider = new GeminiProvider();
 const groqProvider = new GroqProvider();
@@ -18,6 +23,7 @@ interface ProviderCandidate {
   provider: IAIProvider;
   providerName: string;
   model: string;
+  isUserKey?: boolean;
 }
 
 const STREAM_FIRST_CHUNK_TIMEOUT_MS = 12000;
@@ -95,80 +101,112 @@ async function primeFirstChunk(
 export async function generateMultiProviderStream(options: AIProviderOptions): Promise<AIExecutionResult> {
   const status = getProviderConfigStatus();
   const errors: string[] = [];
+  const candidates: ProviderCandidate[] = [];
 
-  const defaultCandidates: ProviderCandidate[] = [];
+  // 1. Load user's saved BYOK provider connections if userId is provided
+  let userFallbackEnabled = false;
+  if (options.userId) {
+    try {
+      const savedConns = db.select().from(userProviders).where(eq(userProviders.userId, options.userId)).all();
+      for (const conn of savedConns) {
+        if (!conn.isValid || !conn.encryptedApiKey || !conn.iv || !conn.authTag) continue;
+        try {
+          const decryptedKey = decryptApiKey({
+            encryptedData: conn.encryptedApiKey,
+            iv: conn.iv,
+            authTag: conn.authTag,
+          });
+          if (conn.isFallbackEnabled) {
+            userFallbackEnabled = true;
+          }
 
-  if (geminiProvider.isConfigured()) {
-    defaultCandidates.push({
-      provider: geminiProvider,
-      providerName: 'Gemini',
-      model: status.geminiModel,
-    });
-    if (status.geminiFallbackModel && status.geminiFallbackModel !== status.geminiModel) {
-      defaultCandidates.push({
-        provider: geminiProvider,
-        providerName: 'Gemini (Fallback)',
-        model: status.geminiFallbackModel,
-      });
+          let providerInstance: IAIProvider;
+          if (conn.providerId === 'gemini') {
+            providerInstance = geminiProvider; // or create dynamic Gemini client with decryptedKey if needed
+          } else if (conn.providerId === 'groq') {
+            providerInstance = new OpenAICompatibleProvider(conn.providerName, decryptedKey, 'https://api.groq.com/openai/v1', conn.defaultModel);
+          } else if (conn.providerId === 'nvidia') {
+            providerInstance = new OpenAICompatibleProvider(conn.providerName, decryptedKey, 'https://integrate.api.nvidia.com/v1', conn.defaultModel);
+          } else {
+            providerInstance = new OpenAICompatibleProvider(conn.providerName, decryptedKey, conn.baseUrl || 'https://api.openai.com/v1', conn.defaultModel);
+          }
+
+          candidates.push({
+            provider: providerInstance,
+            providerName: conn.providerName,
+            model: conn.defaultModel,
+            isUserKey: true,
+          });
+        } catch (decryptErr) {
+          console.error(`Failed to decrypt API key for connection #${conn.id}:`, decryptErr);
+        }
+      }
+    } catch (dbErr) {
+      console.error('Error querying user_providers:', dbErr);
     }
   }
 
-  if (groqProvider.isConfigured()) {
-    defaultCandidates.push({
-      provider: groqProvider,
-      providerName: 'Groq',
-      model: status.groqModel,
-    });
+  // 2. Add environment-based fallback/default providers if allowed or no user keys found
+  if (!options.userId || userFallbackEnabled || candidates.length === 0) {
+    if (geminiProvider.isConfigured()) {
+      candidates.push({ provider: geminiProvider, providerName: 'Gemini', model: status.geminiModel });
+      if (status.geminiFallbackModel && status.geminiFallbackModel !== status.geminiModel) {
+        candidates.push({ provider: geminiProvider, providerName: 'Gemini (Fallback)', model: status.geminiFallbackModel });
+      }
+    }
+    if (groqProvider.isConfigured()) {
+      candidates.push({ provider: groqProvider, providerName: 'Groq', model: status.groqModel });
+    }
+    if (nvidiaProvider.isConfigured()) {
+      candidates.push({ provider: nvidiaProvider, providerName: 'NVIDIA NIM', model: status.nvidiaModel });
+    }
   }
 
-  if (nvidiaProvider.isConfigured()) {
-    defaultCandidates.push({
-      provider: nvidiaProvider,
-      providerName: 'NVIDIA NIM',
-      model: status.nvidiaModel,
-    });
-  }
-
-  // Respect user's requested model first if it belongs to a configured provider, then keep failover order
+  // Order candidates: prioritize user's requested model if present
   const requestedModelInput = options.model?.trim();
   const orderedCandidates: ProviderCandidate[] = [];
 
   if (requestedModelInput) {
-    if (requestedModelInput.startsWith('gemini') && geminiProvider.isConfigured()) {
-      orderedCandidates.push({
-        provider: geminiProvider,
-        providerName: 'Gemini',
-        model: requestedModelInput,
-      });
-    } else if ((requestedModelInput.startsWith('openai/') || requestedModelInput === status.groqModel) && groqProvider.isConfigured()) {
-      orderedCandidates.push({
-        provider: groqProvider,
-        providerName: 'Groq',
-        model: requestedModelInput,
-      });
-    } else if ((requestedModelInput.startsWith('nvidia/') || requestedModelInput === status.nvidiaModel) && nvidiaProvider.isConfigured()) {
-      orderedCandidates.push({
-        provider: nvidiaProvider,
-        providerName: 'NVIDIA NIM',
-        model: requestedModelInput,
-      });
+    const matchingCandidate = candidates.find((c) => c.model === requestedModelInput || c.providerName.toLowerCase().includes(requestedModelInput.toLowerCase()));
+    if (matchingCandidate) {
+      orderedCandidates.push(matchingCandidate);
     }
   }
 
-  for (const candidate of defaultCandidates) {
-    const alreadyAdded = orderedCandidates.some(
-      (c) => c.provider.name === candidate.provider.name && c.model === candidate.model
-    );
-    if (!alreadyAdded) {
-      orderedCandidates.push(candidate);
+  for (const c of candidates) {
+    if (!orderedCandidates.some((existing) => existing.providerName === c.providerName && existing.model === c.model)) {
+      orderedCandidates.push(c);
     }
   }
 
-  const primaryRequestedModel = requestedModelInput || orderedCandidates[0]?.model || status.geminiModel;
+  if (orderedCandidates.length === 0) {
+    throw new Error('No AI providers or API keys are configured. Please configure an API key in Settings -> AI Providers.');
+  }
+
+  const primaryRequestedModel = requestedModelInput || orderedCandidates[0].model;
+  const hasImageAttachments = options.messages.some((m) =>
+    m.attachments?.some((a) => a.kind === 'image' && Boolean(a.imageBase64))
+  );
+
+  let effectiveCandidates = orderedCandidates;
   let lastFailureReason: string | undefined;
 
-  for (let i = 0; i < orderedCandidates.length; i++) {
-    const candidate = orderedCandidates[i];
+  if (hasImageAttachments) {
+    const visionCandidates = orderedCandidates.filter((c) => modelSupportsImages(c.providerName, c.model));
+    const skippedPrimary = orderedCandidates[0] && !modelSupportsImages(orderedCandidates[0].providerName, orderedCandidates[0].model);
+    if (visionCandidates.length === 0) {
+      throw new Error(
+        `The selected model (${primaryRequestedModel}) does not support image attachments, and no vision-capable AI provider is currently configured. Switch to a Gemini or vision-capable model, or remove the image.`
+      );
+    }
+    if (skippedPrimary) {
+      lastFailureReason = `${orderedCandidates[0].providerName} (${orderedCandidates[0].model}) does not support image attachments.`;
+    }
+    effectiveCandidates = visionCandidates;
+  }
+
+  for (let i = 0; i < effectiveCandidates.length; i++) {
+    const candidate = effectiveCandidates[i];
     if (options.signal?.aborted) {
       throw new Error('Generation aborted');
     }
@@ -177,7 +215,7 @@ export async function generateMultiProviderStream(options: AIProviderOptions): P
 
     try {
       options.onStatus?.({
-        state: i === 0 ? 'connecting' : 'switching',
+        state: i === 0 && !lastFailureReason ? 'connecting' : 'switching',
         provider: candidate.providerName,
         model: candidate.model,
         requestedModel: primaryRequestedModel,
@@ -222,6 +260,6 @@ export async function generateMultiProviderStream(options: AIProviderOptions): P
   throw new Error(
     errors.length > 0
       ? `All configured AI providers failed. Details: ${errors.join(' | ')}`
-      : 'No AI providers are configured. Please set GEMINI_API_KEY, GROQ_API_KEY, or NVIDIA_API_KEY.'
+      : 'All AI provider attempts failed.'
   );
 }

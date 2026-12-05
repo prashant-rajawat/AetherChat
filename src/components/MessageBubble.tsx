@@ -3,10 +3,23 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
-import { Copy, Check, ThumbsUp, ThumbsDown, RotateCcw } from 'lucide-react';
-import { Message } from '../types/index.js';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Copy,
+  Check,
+  ThumbsUp,
+  ThumbsDown,
+  RotateCcw,
+  FileText,
+  FileSpreadsheet,
+  Presentation,
+  Image as ImageIcon,
+  AlertTriangle,
+  AlertCircle,
+} from 'lucide-react';
+import { AttachmentMetadata, Message } from '../types/index.js';
 import { submitFeedbackApi } from '../services/chatService.js';
+import { formatFileSize } from '../services/attachmentService.js';
 import { MarkdownRenderer } from './MarkdownRenderer.js';
 import { BrandMark } from './BrandLogo.js';
 import { copyToClipboard } from '../utils/clipboard.js';
@@ -15,6 +28,86 @@ interface MessageBubbleProps {
   message: Message;
   isStreaming?: boolean;
   onRegenerate?: (messageId: number) => void;
+}
+
+function UserAttachmentCard({ att }: { att: AttachmentMetadata }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const ext = (att.fileExtension || '').toLowerCase();
+
+  if (att.kind === 'image') {
+    return (
+      <div
+        data-testid={`message-attachment-${att.originalFilename}`}
+        className="flex items-center gap-2.5 p-2 rounded-xl bg-[#FFFFFF] dark:bg-[#1E2023] border border-[#DEDED6] dark:border-[#32353B] max-w-[240px]"
+      >
+        <div className="h-11 w-11 rounded-lg overflow-hidden bg-[#EAEAE4] dark:bg-[#25282C] border border-[#E2E2DB] dark:border-[#2E3137] flex items-center justify-center shrink-0">
+          {!imgFailed && att.id > 0 ? (
+            <img
+              src={`/api/attachments/${att.id}/content`}
+              alt={att.originalFilename}
+              referrerPolicy="no-referrer"
+              onError={() => setImgFailed(true)}
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <ImageIcon className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p
+            title={att.originalFilename}
+            className="text-xs font-medium text-[#1C1D1F] dark:text-[#F2F2EF] truncate"
+          >
+            {att.originalFilename}
+          </p>
+          <p className="text-[11px] font-mono tabular-nums text-[#5C5E64] dark:text-[#A1A5AC] mt-0.5">
+            {formatFileSize(att.fileSize)}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const DocIcon =
+    ext === '.xls' || ext === '.xlsx' || ext === '.csv'
+      ? FileSpreadsheet
+      : ext === '.ppt' || ext === '.pptx'
+        ? Presentation
+        : FileText;
+
+  return (
+    <div
+      data-testid={`message-attachment-${att.originalFilename}`}
+      className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[#FFFFFF] dark:bg-[#1E2023] border border-[#DEDED6] dark:border-[#32353B] max-w-[260px]"
+    >
+      <div className="h-8 w-8 rounded-lg bg-[#EAEAE4] dark:bg-[#25282C] border border-[#E2E2DB] dark:border-[#2E3137] flex items-center justify-center shrink-0">
+        <DocIcon className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <p
+          title={att.originalFilename}
+          className="text-xs font-medium text-[#1C1D1F] dark:text-[#F2F2EF] truncate"
+        >
+          {att.originalFilename}
+        </p>
+        <div className="flex items-center gap-1.5 text-[11px] text-[#5C5E64] dark:text-[#A1A5AC] mt-0.5">
+          <span className="font-mono tabular-nums">{formatFileSize(att.fileSize)}</span>
+          {att.processingStatus === 'unsupported' && (
+            <span className="inline-flex items-center gap-0.5 text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="h-3 w-3" />
+              <span>Unsupported</span>
+            </span>
+          )}
+          {att.processingStatus === 'failed' && (
+            <span className="inline-flex items-center gap-0.5 text-rose-600 dark:text-rose-400">
+              <AlertCircle className="h-3 w-3" />
+              <span>Unreadable</span>
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function MessageBubble({ message, isStreaming = false, onRegenerate }: MessageBubbleProps) {
@@ -54,6 +147,9 @@ export function MessageBubble({ message, isStreaming = false, onRegenerate }: Me
   });
 
   if (isUser) {
+    const hasAttachments = Array.isArray(message.attachments) && message.attachments.length > 0;
+    const hasText = Boolean(message.content && message.content.trim());
+
     return (
       <div className="w-full max-w-3xl mx-auto py-2 flex flex-col items-end group animate-fadeIn">
         <div className="flex items-center space-x-2 text-[11px] text-[#84878E] dark:text-[#72767E] mb-1.5 px-1">
@@ -62,9 +158,19 @@ export function MessageBubble({ message, isStreaming = false, onRegenerate }: Me
           <span className="font-mono tabular-nums">{formattedTime}</span>
         </div>
 
-        <div className="max-w-[90%] sm:max-w-[80%] rounded-2xl px-4 py-3 bg-[#EAEAE4] dark:bg-[#25282C] border border-[#DEDED6] dark:border-[#32353B] text-[#1C1D1F] dark:text-[#F2F2EF] text-[15px] leading-relaxed whitespace-pre-wrap select-text">
-          {message.content}
-        </div>
+        {hasAttachments && (
+          <div className="max-w-[90%] sm:max-w-[80%] flex flex-wrap justify-end gap-2 mb-2">
+            {message.attachments!.map((att) => (
+              <UserAttachmentCard key={att.id} att={att} />
+            ))}
+          </div>
+        )}
+
+        {hasText && (
+          <div className="max-w-[90%] sm:max-w-[80%] rounded-2xl px-4 py-3 bg-[#EAEAE4] dark:bg-[#25282C] border border-[#DEDED6] dark:border-[#32353B] text-[#1C1D1F] dark:text-[#F2F2EF] text-[15px] leading-relaxed whitespace-pre-wrap select-text">
+            {message.content}
+          </div>
+        )}
       </div>
     );
   }

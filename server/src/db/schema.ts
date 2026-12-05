@@ -78,3 +78,42 @@ export const usageLogs = sqliteTable('usage_logs', {
   metadata: text('metadata'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
+
+export const userProviders = sqliteTable('user_providers', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  providerId: text('provider_id').notNull(),
+  providerName: text('provider_name').notNull(),
+  encryptedApiKey: text('encrypted_api_key').notNull(),
+  iv: text('iv').notNull(),
+  authTag: text('auth_tag').notNull(),
+  baseUrl: text('base_url'),
+  defaultModel: text('default_model').notNull(),
+  isFallbackEnabled: integer('is_fallback_enabled', { mode: 'boolean' }).notNull().default(false),
+  isValid: integer('is_valid', { mode: 'boolean' }).notNull().default(true),
+  lastValidatedAt: text('last_validated_at'),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const attachments = sqliteTable('attachments', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  conversationId: integer('conversation_id').references(() => conversations.id, { onDelete: 'cascade' }),
+  messageId: integer('message_id').references(() => messages.id, { onDelete: 'cascade' }),
+  originalFilename: text('original_filename').notNull(),
+  storageKey: text('storage_key').notNull().unique(),
+  mimeType: text('mime_type').notNull(),
+  fileExtension: text('file_extension').notNull(),
+  fileSize: integer('file_size').notNull(),
+  sha256: text('sha256').notNull(),
+  processingStatus: text('processing_status', {
+    enum: ['pending', 'ready', 'extracted', 'failed', 'unsupported'],
+  })
+    .notNull()
+    .default('pending'),
+  extractedText: text('extracted_text'),
+  extractionError: text('extraction_error'),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+

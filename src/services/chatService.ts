@@ -409,15 +409,25 @@ export function sendChatMessageStream(
   ) => void,
   onError: (errMsg: string, partialContent?: string, provider?: string, model?: string) => void,
   mode: 'search' | 'research' = 'search',
-  onStatus?: (status: StreamStatusPayload) => void
+  onStatus?: (status: StreamStatusPayload) => void,
+  attachmentIds?: number[]
 ): () => void {
   const safeConvId = typeof conversationId === 'number' && Number.isFinite(conversationId) ? conversationId : null;
   const safeContent = typeof content === 'string' ? content : '';
   const safeModel = typeof aiModel === 'string' && aiModel.trim() ? aiModel.trim() : 'gemini-3.8-flash';
+  const payload: Record<string, unknown> = {
+    conversationId: safeConvId,
+    content: safeContent,
+    aiModel: safeModel,
+    mode,
+  };
+  if (Array.isArray(attachmentIds) && attachmentIds.length > 0) {
+    payload.attachmentIds = attachmentIds;
+  }
 
   return executeSseStream(
     '/api/chat/send',
-    { conversationId: safeConvId, content: safeContent, aiModel: safeModel, mode },
+    payload,
     safeConvId,
     { onStart, onChunk, onComplete, onError, onStatus }
   );

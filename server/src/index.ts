@@ -11,12 +11,29 @@ import authRouter from './routes/auth.routes.js';
 import chatRouter from './routes/chat.routes.js';
 import userRouter from './routes/user.routes.js';
 import adminRouter from './routes/admin.routes.js';
+import providerRouter from './routes/provider.routes.js';
+import attachmentRouter from './routes/attachment.routes.js';
 import { errorHandler } from './middleware/errorHandler.middleware.js';
 import { initializeDatabase } from './db/index.js';
+import { cleanupAbandonedAttachments } from './services/attachmentStorage.service.js';
 import { config } from './config/env.js';
 
 // Initialize SQLite database tables on boot
 initializeDatabase();
+try {
+  cleanupAbandonedAttachments();
+} catch (cleanupErr) {
+  console.warn('Initial attachment cleanup skipped:', cleanupErr);
+}
+
+const cleanupInterval = setInterval(() => {
+  try {
+    cleanupAbandonedAttachments();
+  } catch (cleanupErr) {
+    console.warn('Scheduled attachment cleanup error:', cleanupErr);
+  }
+}, 60 * 60 * 1000);
+cleanupInterval.unref?.();
 
 const router = Router();
 
@@ -83,7 +100,10 @@ router.use('/auth', authRouter);
 router.use('/chat', chatRouter);
 router.use('/users', userRouter);
 router.use('/admin', adminRouter);
+router.use('/providers', providerRouter);
+router.use('/attachments', attachmentRouter);
 
 router.use(errorHandler);
 
 export default router;
+

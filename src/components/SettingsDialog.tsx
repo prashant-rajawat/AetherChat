@@ -4,10 +4,11 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { X, Settings, Moon, User, Lock, Check } from 'lucide-react';
+import { X, Settings, Moon, User, Lock, Check, Key } from 'lucide-react';
 import { ThemeToggle } from './ThemeToggle.js';
 import { useAuth } from '../context/AuthContext.js';
 import { AVAILABLE_MODELS } from './ModelSelector.js';
+import { ProviderSettingsModal } from './ProviderSettingsModal.js';
 
 interface SettingsDialogProps {
   isOpen: boolean;
@@ -32,6 +33,7 @@ export function SettingsDialog({
   const [defaultModel, setDefaultModel] = useState('gemini-3.8-flash');
   const [systemInstructions, setSystemInstructions] = useState('');
   const [saving, setSaving] = useState(false);
+  const [isProviderModalOpen, setIsProviderModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const userId = user?.id;
@@ -297,6 +299,17 @@ export function SettingsDialog({
                   className="w-full mt-1 p-2.5 rounded-xl bg-[#FFFFFF] dark:bg-[#1E2023] border border-[#E2E2DB] dark:border-[#2A2D32] text-xs text-[#1C1D1F] dark:text-[#F2F2EF] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#2DD4BF] resize-none"
                 />
               </div>
+
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsProviderModalOpen(true)}
+                  className="w-full py-2 px-3 rounded-xl bg-[#FFFFFF] dark:bg-[#161719] border border-[#E2E2DB] dark:border-[#2A2D32] hover:border-[#0F766E] dark:hover:border-[#2DD4BF] text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF] transition-colors flex items-center justify-center space-x-2 cursor-pointer"
+                >
+                  <Key className="h-3.5 w-3.5" />
+                  <span>Configure Bring Your Own API Key (BYOK) Providers</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -319,6 +332,11 @@ export function SettingsDialog({
           </div>
         </form>
       </div>
+
+      <ProviderSettingsModal
+        isOpen={isProviderModalOpen}
+        onClose={() => setIsProviderModalOpen(false)}
+      />
     </div>
   );
 }

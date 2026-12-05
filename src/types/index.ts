@@ -29,6 +29,39 @@ export interface ProviderStatusInfo {
   reason?: string;
 }
 
+export type AttachmentProcessingStatus = 'ready' | 'extracted' | 'unsupported' | 'failed';
+export type ComposerAttachmentUploadState = 'uploading' | 'ready' | 'extracted' | 'unsupported' | 'failed';
+
+export interface AttachmentMetadata {
+  id: number;
+  conversationId: number | null;
+  messageId: number | null;
+  originalFilename: string;
+  mimeType: string;
+  fileExtension: string;
+  fileSize: number;
+  processingStatus: AttachmentProcessingStatus;
+  extractionError?: string | null;
+  hasExtractedText: boolean;
+  kind: 'image' | 'document';
+  createdAt?: string;
+}
+
+export interface ComposerAttachment {
+  localId: string;
+  file?: File;
+  originalFilename: string;
+  mimeType: string;
+  fileExtension: string;
+  fileSize: number;
+  kind: 'image' | 'document';
+  uploadState: ComposerAttachmentUploadState;
+  progress: number;
+  error?: string | null;
+  previewUrl?: string;
+  serverAttachment?: AttachmentMetadata;
+}
+
 export interface Message {
   id: number;
   conversationId: number;
@@ -38,6 +71,7 @@ export interface Message {
   provider?: string;
   model?: string;
   feedbackRating?: number | null;
+  attachments?: AttachmentMetadata[];
 }
 
 export interface Conversation {
